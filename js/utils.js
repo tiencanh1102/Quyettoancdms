@@ -1,0 +1,534 @@
+window.AppUtils = (() => {
+  const DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
+  const SCALES = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ', 'triệu tỷ'];
+
+  /**
+   * Đọc 1 nhóm 3 chữ số theo đúng 3 quy tắc kế toán Việt Nam:
+   * - Số 1 tận cùng: "một" nếu hàng chục <= 1; "mốt" nếu hàng chục >= 2.
+   * - Số 4 tận cùng: "bốn" nếu hàng chục <= 1; "tư" nếu hàng chục >= 2.
+   * - Số 5 tận cùng: "lăm" nếu hàng chục từ 1..9; "năm" nếu hàng chục == 0 hoặc đi với "mươi".
+   */
+  function readThreeDigits(num, readZeroHundred) {
+    const h = Math.floor(num / 100);
+    const t = Math.floor((num % 100) / 10);
+    const u = num % 10;
+    const parts = [];
+
+    if (h > 0 || readZeroHundred) {
+      parts.push(`${DIGITS[h]} trăm`);
+    }
+
+    if (t === 0) {
+      if (u > 0) {
+        if (h > 0 || readZeroHundred) parts.push('linh');
+        parts.push(DIGITS[u]);
+      }
+    } else if (t === 1) {
+      parts.push('mười');
+      if (u === 1) parts.push('một');
+      else if (u === 4) parts.push('bốn');
+      else if (u === 5) parts.push('lăm');
+      else if (u > 0) parts.push(DIGITS[u]);
+    } else {
+      parts.push(`${DIGITS[t]} mươi`);
+      if (u === 1) parts.push('mốt');
+      else if (u === 4) parts.push('tư');
+      else if (u === 5) parts.push('lăm');
+      else if (u > 0) parts.push(DIGITS[u]);
+    }
+    return parts.join(' ').trim();
+  }
+
+  function numberToVietnameseWords(rawAmount, currency = 'VNĐ') {
+    const cleaned = String(rawAmount || '').replace(/[^\d]/g, '');
+    if (!cleaned) return '';
+    let n = parseInt(cleaned, 10);
+    if (isNaN(n)) return '';
+
+    const unitText = (currency || 'VNĐ').trim().toUpperCase() === 'VNĐ' || (currency || '').trim().toUpperCase() === 'VND'
+      ? 'đồng'
+      : currency.trim();
+
+    if (n === 0) {
+      return `Không ${unitText}`;
+    }
+
+    const groups = [];
+    while (n > 0) {
+      groups.push(n % 1000);
+      n = Math.floor(n / 1000);
+    }
+
+    const words = [];
+    for (let i = groups.length - 1; i >= 0; i--) {
+      const g = groups[i];
+      if (g === 0) continue;
+      const isFirstGroup = (i === groups.length - 1);
+      const groupStr = readThreeDigits(g, !isFirstGroup);
+      if (groupStr) {
+        words.push(SCALES[i] ? `${groupStr} ${SCALES[i]}` : groupStr);
+      }
+    }
+
+    let sentence = words.join(' ').replace(/\s+/g, ' ').trim();
+    if (!sentence) return '';
+    sentence = sentence.charAt(0).toUpperCase() + sentence.slice(1);
+    return `${sentence} ${unitText}`;
+  }
+
+  function formatNumberVN(raw) {
+    const digits = String(raw || '').replace(/[^\d]/g, '');
+    if (!digits) return '';
+    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  function parseNumberVN(raw) {
+    const digits = String(raw || '').replace(/[^\d]/g, '');
+    return digits ? parseInt(digits, 10) : 0;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function generateId(prefix = 'id') {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function generateSalt() {
+    const arr = new Uint8Array(12);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(arr);
+    } else {
+      for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
+    }
+    return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Pure JS SHA-256 fallback (if opened via file:// without secure context)
+  function sha256Fallback(ascii) {
+    function rightRotate(v, amount) { return (v >>> amount) | (v << (32 - amount)); }
+    const maxWord = Math.pow(2, 32);
+    let result = '';
+    const words = [];
+    const asciiBitLength = ascii.length * 8;
+    let hash = sha256Fallback.h || [];
+    let k = sha256Fallback.k || [];
+    let primeCounter = k.length;
+    const isComposite = {};
+    for (let candidate = 2; primeCounter < 64; candidate++) {
+      if (!isComposite[candidate]) {
+        for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+        hash[primeCounter] = (Math.pow(candidate, 0.5) * maxWord) | 0;
+        k[primeCounter++] = (Math.pow(candidate, 1 / 3) * maxWord) | 0;
+      }
+    }
+    sha256Fallback.h = hash;
+    sha256Fallback.k = k;
+    hash = hash.slice(0, 8);
+    ascii += '\x80';
+    while (ascii.length % 64 - 56) ascii += '\x00';
+    for (let i = 0; i < ascii.length; i++) {
+      const j = ascii.charCodeAt(i);
+      words[i >> 2] |= j << ((3 - i) % 4) * 8;
+    }
+    words[words.length] = ((asciiBitLength / maxWord) | 0);
+    words[words.length] = (asciiBitLength);
+    for (let j = 0; j < words.length;) {
+      const w = words.slice(j, j += 16);
+      const oldHash = hash.slice(0);
+      for (let i = 0; i < 64; i++) {
+        const w15 = w[i - 15], w2 = w[i - 2];
+        const a = hash[0], e = hash[4];
+        const temp1 = hash[7]
+          + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25))
+          + ((e & hash[5]) ^ ((~e) & hash[6]))
+          + k[i]
+          + (w[i] = (i < 16) ? w[i] : (
+            w[i - 16]
+            + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3))
+            + w[i - 7]
+            + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+          ) | 0);
+        const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22))
+          + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+        hash = [(temp1 + temp2) | 0].concat(hash);
+        hash[4] = (hash[4] + temp1) | 0;
+        hash.pop();
+      }
+      for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+    }
+    for (let i = 0; i < 8; i++) {
+      for (let j = 3; j + 1; j--) {
+        const b = (hash[i] >> (j * 8)) & 255;
+        result += ((b < 16) ? 0 : '') + b.toString(16);
+      }
+    }
+    return result;
+  }
+
+  async function hashPin(pin, salt) {
+    const text = `${salt}:${pin}`;
+    if (window.crypto && window.crypto.subtle) {
+      const data = new TextEncoder().encode(text);
+      const digest = await window.crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    return sha256Fallback(unescape(encodeURIComponent(text)));
+  }
+
+  function getTodayParts() {
+    const d = new Date();
+    return {
+      day: String(d.getDate()).padStart(2, '0'),
+      month: String(d.getMonth() + 1).padStart(2, '0'),
+      year: String(d.getFullYear()),
+      iso: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    };
+  }
+
+  function getVietnameseWeekday(year, month, day) {
+    const d = new Date(Number(year), Number(month) - 1, Number(day));
+    if (isNaN(d.getTime())) return '';
+    const map = ['CN', 'Hai', 'Ba', 'Tư', 'Năm', 'Sáu', 'Bảy'];
+    return map[d.getDay()];
+  }
+
+  function formatDateTimeVN(ts) {
+    const d = new Date(ts || Date.now());
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  }
+
+  function extractCourseName(reasonText) {
+    const text = String(reasonText || '').trim();
+    if (!text) return '';
+    const quoteMatch = text.match(/[“"«']([^”"»']{4,160})[”"»']/);
+    if (quoteMatch) return quoteMatch[1].trim();
+    const patterns = [
+      /(?:khóa\s*(?:học|đào tạo)|lớp\s*(?:học|đào tạo|tập huấn)|chương trình|chuyên đề)\s*[:\-–]?\s*([^.,;\n]{4,140})/i,
+      /(?:giảng dạy|đi lớp|tổ chức lớp|phục vụ lớp|công tác lớp)\s*[:\-–]?\s*([^.,;\n]{4,140})/i
+    ];
+    for (const rx of patterns) {
+      const m = text.match(rx);
+      if (m && m[1]) {
+        return m[1].replace(/\s+(tại|ở|ngày|tháng|đợt|từ ngày).*$/i, '').trim();
+      }
+    }
+    return text.length > 90 ? text.slice(0, 90).trim() + '...' : text;
+  }
+
+  function computeAllowanceByLocation(location) {
+    const raw = String(location || '').trim();
+    if (!raw) return '';
+    const norm = raw
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd');
+
+    // 500.000: Đà Nẵng, Hồ Chí Minh, Khánh Hòa, Nha Trang
+    const tier500 = ['da nang', 'ho chi minh', 'tp hcm', 'tp.hcm', 'tphcm', 'sai gon', 'khanh hoa', 'nha trang'];
+    if (tier500.some((k) => norm.includes(k))) return '500.000';
+
+    // 150.000: Long Biên, Nội Bài, Hà Đông
+    const tier150 = ['long bien', 'noi bai', 'ha dong'];
+    if (tier150.some((k) => norm.includes(k))) return '150.000';
+
+    // Hà Nội (nội thành còn lại) -> để trống
+    const hanoiKeys = ['ha noi', 'ba dinh', 'hoan kiem', 'tay ho', 'cau giay', 'dong da', 'hai ba trung', 'hoang mai', 'thanh xuan', 'nam tu liem', 'bac tu liem'];
+    if (hanoiKeys.some((k) => norm.includes(k))) return '';
+
+    // Các đơn vị tỉnh khác -> 200.000
+    return '200.000';
+  }
+
+  function normalizeText(str) {
+    return String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd');
+  }
+
+  // Device + IP Detection
+  const ANDROID_MODEL_MAP = {
+    'SM-S928': 'Samsung Galaxy S24 Ultra',
+    'SM-S926': 'Samsung Galaxy S24+',
+    'SM-S921': 'Samsung Galaxy S24',
+    'SM-S918': 'Samsung Galaxy S23 Ultra',
+    'SM-S938': 'Samsung Galaxy S25 Ultra',
+    '24117RK2CG': 'Redmi K80 Pro',
+    '24129PN74G': 'Xiaomi 15',
+    '2410DPN6CC': 'Xiaomi 15 Pro',
+    '25010PN30G': 'Xiaomi 15 Ultra',
+    '23113RKC6C': 'Redmi K70 Pro'
+  };
+
+  async function detectDeviceAndIP() {
+    let deviceName = 'Trình duyệt Web';
+    const ua = navigator.userAgent || '';
+    try {
+      if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+        const hints = await navigator.userAgentData.getHighEntropyValues(['model', 'platform', 'platformVersion']);
+        const plat = hints.platform || '';
+        const model = hints.model || '';
+        if (plat === 'Windows') {
+          const major = parseInt((hints.platformVersion || '0').split('.')[0], 10);
+          deviceName = major >= 13 ? 'Máy tính Windows 11' : 'Máy tính Windows 10';
+        } else if (plat === 'macOS') {
+          deviceName = 'Máy tính macOS';
+        } else if (plat === 'Android') {
+          let friendly = model;
+          for (const [code, label] of Object.entries(ANDROID_MODEL_MAP)) {
+            if (model.toUpperCase().startsWith(code)) { friendly = label; break; }
+          }
+          deviceName = friendly ? `Android (${friendly})` : 'Điện thoại Android';
+        } else if (plat) {
+          deviceName = `${plat}${model ? ' ' + model : ''}`;
+        }
+      }
+    } catch (_) {}
+
+    if (deviceName === 'Trình duyệt Web') {
+      if (/iPhone/i.test(ua)) {
+        const iosM = ua.match(/OS (\d+)[_\d]*/);
+        const iosVer = iosM ? `iOS ${iosM[1]}` : 'iOS';
+        const w = Math.min(screen.width, screen.height);
+        const h = Math.max(screen.width, screen.height);
+        let tier = 'iPhone';
+        if (h >= 926) tier = 'iPhone (dòng Pro Max / Plus)';
+        else if (h >= 844) tier = 'iPhone (dòng Pro / tiêu chuẩn)';
+        deviceName = `${tier} - ${iosVer} (${w}x${h})`;
+      } else if (/iPad/i.test(ua)) {
+        deviceName = 'iPad';
+      } else if (/Android/i.test(ua)) {
+        const m = ua.match(/Android\s[\d.]+;\s*([^;)]+)/i);
+        let model = m ? m[1].replace(/Build\/.*$/, '').trim() : '';
+        for (const [code, label] of Object.entries(ANDROID_MODEL_MAP)) {
+          if (model.toUpperCase().startsWith(code)) { model = label; break; }
+        }
+        deviceName = model ? `Android (${model})` : 'Điện thoại Android';
+      } else if (/Windows NT 10/i.test(ua)) {
+        deviceName = 'Máy tính Windows 10/11';
+      } else if (/Macintosh/i.test(ua)) {
+        deviceName = 'Máy tính Mac';
+      } else if (/Linux/i.test(ua)) {
+        deviceName = 'Máy tính Linux';
+      }
+    }
+
+    let ip = 'Không xác định';
+    try {
+      const r = await fetch('/api/client-info', { cache: 'no-store' });
+      if (r.ok) {
+        const j = await r.json();
+        if (j && j.ip) ip = j.ip;
+      }
+    } catch (_) {
+      try {
+        const r2 = await fetch('https://api.ipify.org?format=json', { cache: 'no-store' });
+        if (r2.ok) {
+          const j2 = await r2.json();
+          if (j2 && j2.ip) ip = j2.ip;
+        }
+      } catch (__) {}
+    }
+
+    return { deviceName, ip, summary: `${deviceName} | IP: ${ip}` };
+  }
+
+  // Smart Image Compression: keeps text super sharp while ensuring size <= 5MB (target ~600KB-1.8MB for fast sync)
+  function compressImageFile(file, maxBytes = window.APP_CONFIG.MAX_IMAGE_SIZE_BYTES) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Không đọc được tệp ảnh'));
+      reader.onload = () => {
+        const dataUrl = reader.result;
+        if (file.size <= maxBytes && file.size <= 1.5 * 1024 * 1024 && file.type !== 'image/heic') {
+          const img = new Image();
+          img.onload = () => resolve({ dataUrl, width: img.width, height: img.height, mime: file.type || 'image/jpeg', size: file.size });
+          img.onerror = () => resolve({ dataUrl, width: 1200, height: 1600, mime: file.type || 'image/jpeg', size: file.size });
+          img.src = dataUrl;
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => reject(new Error('Tệp ảnh không hợp lệ'));
+        img.onload = () => {
+          const maxDim = 2200; // High enough for razor-sharp invoice text
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let quality = 0.88;
+          let outUrl = canvas.toDataURL('image/jpeg', quality);
+          while (outUrl.length * 0.75 > maxBytes && quality > 0.45) {
+            quality -= 0.08;
+            outUrl = canvas.toDataURL('image/jpeg', quality);
+          }
+          resolve({
+            dataUrl: outUrl,
+            width,
+            height,
+            mime: 'image/jpeg',
+            size: Math.round(outUrl.length * 0.75)
+          });
+        };
+        img.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Convert PDF file pages to high-res JPEG dataURLs using pdf.js
+  async function convertPdfToImages(file) {
+    if (!window.pdfjsLib) {
+      throw new Error('Thư viện đọc PDF chưa tải xong. Vui lòng kiểm tra kết nối mạng.');
+    }
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const buf = await file.arrayBuffer();
+    const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+    const pages = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const viewport = page.getViewport({ scale: 2.0 });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+      pages.push({
+        name: pdf.numPages > 1 ? `${file.name} (Trang ${p})` : file.name,
+        dataUrl,
+        width: canvas.width,
+        height: canvas.height,
+        mime: 'image/jpeg',
+        size: Math.round(dataUrl.length * 0.75),
+        sourceType: 'pdf'
+      });
+    }
+    return pages;
+  }
+
+  // Remove light/white background from uploaded signature image -> transparent crisp ink PNG
+  function processSignatureImage(file, removeBg = true) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Không đọc được ảnh chữ ký'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Ảnh chữ ký không hợp lệ'));
+        img.onload = () => {
+          const maxW = 600;
+          let w = img.width, h = img.height;
+          if (w > maxW) {
+            h = Math.round(h * (maxW / w));
+            w = maxW;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+
+          if (removeBg) {
+            const imgData = ctx.getImageData(0, 0, w, h);
+            const d = imgData.data;
+            for (let i = 0; i < d.length; i += 4) {
+              const r = d[i], g = d[i + 1], b = d[i + 2];
+              const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+              const sat = Math.max(r, g, b) - Math.min(r, g, b);
+              if (lum > 205 && sat < 35) {
+                d[i + 3] = 0; // Transparent background
+              } else if (lum > 165 && sat < 30) {
+                // Soft anti-aliased edge
+                d[i + 3] = Math.round(((205 - lum) / 40) * d[i + 3]);
+              }
+            }
+            ctx.putImageData(imgData, 0, 0);
+          }
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Check version.json and clear browser caches automatically on new release (preserves IndexedDB!)
+  async function checkAndClearCacheOnUpdate() {
+    try {
+      const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return false;
+      const data = await res.json();
+      const storedVer = localStorage.getItem('qtdt_app_version');
+      if (data.version && storedVer && storedVer !== data.version) {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+          navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_ALL_CACHES' });
+        }
+        localStorage.setItem('qtdt_app_version', data.version);
+        window.location.reload();
+        return true;
+      }
+      if (data.version) {
+        localStorage.setItem('qtdt_app_version', data.version);
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function dataUrlToUint8Array(dataUrl) {
+    const base64 = dataUrl.split(',')[1] || '';
+    const bin = atob(base64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr;
+  }
+
+  return {
+    numberToVietnameseWords,
+    formatNumberVN,
+    parseNumberVN,
+    escapeHtml,
+    generateId,
+    generateSalt,
+    hashPin,
+    getTodayParts,
+    getVietnameseWeekday,
+    formatDateTimeVN,
+    extractCourseName,
+    computeAllowanceByLocation,
+    normalizeText,
+    detectDeviceAndIP,
+    compressImageFile,
+    convertPdfToImages,
+    processSignatureImage,
+    checkAndClearCacheOnUpdate,
+    dataUrlToUint8Array
+  };
+})();
