@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
-  "buildDate": "2026-12-19",
-  "notes": "Phiên bản V1.0.0 - Quyết toán & Theo dõi Đào tạo (Liquid Glass + Cloudflare R2 + Apps Script)"
+  "version": "3.0.0",
+  "buildDate": "2026-12-20",
+  "notes": "V3.0.0: Khung xem trước A4 cố định cuộn độc lập (Tab 1-4), thanh kéo giãn ở giữa tự phóng chữ A4, nút View phóng to toàn màn hình có thể ký tay 4 vị trí mực xanh 0.5mm, phân quyền Cài đặt Thành viên gọn gàng, tự nhận Cloudflare Sync Proxy (/api/sync) và tự xoá cache mạnh mẽ trên mọi thiết bị."
 }
