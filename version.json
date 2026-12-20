@@ -1,5 +1,5 @@
 {
-  "version": "3.3.0",
+  "version": "3.4.0",
   "buildDate": "2026-12-20",
-  "notes": "V3.3.0: Chia đôi chuẩn 50/50 khổ A4 + đường kẻ chia đôi cho Xem trước/PDF/Word/Excel (không vẽ đường kẻ khi chỉ có 1 mẫu, tự tách 1 mẫu/trang khi nội dung dài), sửa triệt để lỗi lưu Nơi đến/Tên/Lý do ở lần bấm 1, tự nhận diện tên giảng viên viết hoa từ Lý do thanh toán ở Tab 2 & Tab 5 (ẩn ô nhập riêng, thêm thanh nhận diện có nút sửa nhanh), hạ thấp & chỉnh cỡ chữ tiêu đề Xem và Ký trên điện thoại không bị che khuất."
+  "notes": "V3.4.0: Hiệu ứng vo giấy ném vào thùng rác (2 giây) cho mọi thao tác xoá, hiệu ứng mở/đóng popup mượt kiểu iOS toàn web, nút Tạo bảng chi tiết (tự động cộng tổng + tự lưu 10 giây/lần + căn lề chuẩn) cho Tab 1/2/4, sửa lỗi xuất Word đẩy Biểu mẫu 2 sang trang mới, sửa triệt để lỗi xuất PDF trắng, tự giãn chiều cao hàng Excel theo nội dung, chuẩn hoá trích xuất Tên giảng viên & Nội dung giảng dạy và nguyên tắc ghép hàng Tab 5 Lịch công tác."
 }
