@@ -1,5 +1,5 @@
 {
-  "version": "3.4.0",
+  "version": "3.5.0",
   "buildDate": "2026-12-20",
-  "notes": "V3.4.0: Hiệu ứng vo giấy ném vào thùng rác (2 giây) cho mọi thao tác xoá, hiệu ứng mở/đóng popup mượt kiểu iOS toàn web, nút Tạo bảng chi tiết (tự động cộng tổng + tự lưu 10 giây/lần + căn lề chuẩn) cho Tab 1/2/4, sửa lỗi xuất Word đẩy Biểu mẫu 2 sang trang mới, sửa triệt để lỗi xuất PDF trắng, tự giãn chiều cao hàng Excel theo nội dung, chuẩn hoá trích xuất Tên giảng viên & Nội dung giảng dạy và nguyên tắc ghép hàng Tab 5 Lịch công tác."
+  "notes": "V3.5.0: Gom trùng Tab 5 Lịch công tác về 1 hàng duy nhất (cùng GV + Nội dung + Đơn vị + Pháp nhân, cột Ngày dạng 15–16, Thứ dạng Ba–Tư, tự tính/lấy Công tác phí chuẩn), xoá 100% hộp thoại trình duyệt 'quyettoancdms.pages.dev cho biết' bằng popup kính mờ iOS, hiển thị icon định dạng đã xuất (Word/Excel/PDF/Chỉ lưu) & bộ lọc nhanh trong Lịch sử, chỉnh hiệu ứng xoá thùng rác về 1,2 giây, tự lưu & tự bật gợi ý Lý do tách riêng theo từng Tab, chống lặp tên giảng viên 5 chữ."
 }
