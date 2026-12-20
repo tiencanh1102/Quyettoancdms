@@ -2373,3 +2373,127 @@ body.dark-mode .upload-fx-card {
     font-size: 13.5px;
   }
 }
+
+
+/* ==================== V3.3 REFINEMENTS ==================== */
+/* 1. Exact 50/50 Split A4 Paper when 2 forms share 1 page (exact center dashed cut line) */
+.a4-page.mode-two.has-two-forms {
+  height: 297mm;
+  min-height: 297mm;
+  padding: 12mm 15mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+.a4-page.mode-two.has-two-forms .a4-slot.slot-half {
+  height: 132mm;
+  min-height: 132mm;
+  max-height: 134mm;
+  flex: 0 0 132mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  overflow: visible;
+}
+.a4-page.mode-two.has-two-forms .a4-cut-line {
+  width: 100%;
+  border-top: 1px dashed #64748b;
+  margin: 4mm 0;
+  flex-shrink: 0;
+}
+
+/* Auto-split badge in A4 preview header */
+.auto-split-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+/* 2. Tab 2 Compact Lecturer Auto-Detect Bar under Reason */
+.lecturer-detect-bar {
+  margin-top: 7px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  font-size: 12.2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  border: 1px solid rgba(244, 63, 94, 0.34);
+  background: rgba(244, 63, 94, 0.08);
+}
+.lecturer-detect-bar.has-name {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.09);
+}
+.lecturer-detect-text {
+  flex: 1;
+  min-width: 160px;
+  line-height: 1.35;
+}
+.lecturer-detect-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+/* 3. Small live count badge on List Picker Icon Buttons (Name / Destination / Reason) */
+.list-pick-btn {
+  position: relative;
+}
+.list-count-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #fff;
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* 4. Mobile "Xem và Ký" Modal Header Safe-Area Lowering & Full Readable Text */
+@media (max-width: 1120px) {
+  .modal-backdrop.viewer-modal-backdrop {
+    align-items: flex-start;
+    padding: calc(env(safe-area-inset-top, 0px) + 18px) 8px calc(env(safe-area-inset-bottom, 0px) + 14px);
+  }
+  .modal-backdrop.viewer-modal-backdrop .modal-box.modal-a4-viewer {
+    width: 100%;
+    max-width: 100%;
+    height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 34px);
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 34px);
+    margin-top: 2px;
+    border-radius: 20px;
+  }
+  .modal-box.modal-a4-viewer .modal-header {
+    padding: 12px 12px 9px;
+    gap: 8px;
+  }
+  .viewer-head-title-1line {
+    font-size: 13px;
+    line-height: 1.32;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    text-align: center;
+  }
+}
