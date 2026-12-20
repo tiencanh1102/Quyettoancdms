@@ -1,5 +1,5 @@
 window.APP_CONFIG = {
-  APP_VERSION: '1.0.0',
+  APP_VERSION: '3.0.0',
   APP_NAME: 'Quyết toán & Theo dõi Đào tạo',
   SESSION_DURATION_MS: 8 * 60 * 60 * 1000, // 8 giờ
   LOCKOUT_DURATION_MS: 2 * 60 * 60 * 1000, // 2 giờ
@@ -19,6 +19,22 @@ window.APP_CONFIG = {
     pinLen: 6,
     failedAttempts: 0,
     lockUntil: 0
+  },
+  DEFAULT_POSITIONS: {
+    CDMS: {
+      director: '',
+      deputyDirector: '',
+      accountant: '',
+      treasurer: '',
+      specialist: ''
+    },
+    AMSCT: {
+      director: '',
+      deputyDirector: '',
+      accountant: '',
+      treasurer: '',
+      specialist: ''
+    }
   },
   UNITS: {
     CDMS: {
@@ -57,8 +73,8 @@ window.APP_CONFIG = {
   ],
   TABS: [
     { id: 'tab1', name: 'Chi phí đi lớp', shortName: 'Đi lớp', icon: 'receipt', color: 'blue' },
-    { id: 'tab2', name: 'Giảng viên phí', shortName: 'GV phí', icon: 'graduation', color: 'rose' },
-    { id: 'tab3', name: 'Công tác phí', shortName: 'Công tác', icon: 'plane', color: 'cyan' },
+    { id: 'tab2', name: 'Giảng viên phí', shortName: 'GV phí', icon: 'lecturer', color: 'rose' },
+    { id: 'tab3', name: 'Công tác phí', shortName: 'Công tác', icon: 'car', color: 'cyan' },
     { id: 'tab4', name: 'Đề nghị tạm ứng', shortName: 'Tạm ứng', icon: 'wallet', color: 'amber' },
     { id: 'tab5', name: 'Lịch công tác', shortName: 'Lịch CT', icon: 'calendar', color: 'violet' }
   ],

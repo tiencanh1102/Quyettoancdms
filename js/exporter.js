@@ -46,7 +46,7 @@ window.DocExporter = (() => {
       throw new Error('Thư viện xuất PDF chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng.');
     }
     const html = window.DocTemplates.renderDocumentPagesHtml(
-      tabId, formsList, layoutMode, signatureDataUrl, attachments, singleHalf
+      tabId, formsList, layoutMode, signatureDataUrl, attachments, singleHalf, false
     );
     const holder = document.createElement('div');
     holder.className = 'pdf-export-mount';
@@ -58,7 +58,7 @@ window.DocExporter = (() => {
         margin: 0,
         filename: safeFilename(fileNameBase, 'pdf'),
         image: { type: 'jpeg', quality: 0.96 },
-        html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff' },
+        html2canvas: { scale: 2.2, useCORS: true, logging: false, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
         pagebreak: { mode: ['css', 'legacy'] }
       };
@@ -69,9 +69,7 @@ window.DocExporter = (() => {
   }
 
   async function exportScheduleToPdf(month, year, rows, fileNameBase) {
-    if (!window.html2pdf) {
-      throw new Error('Thư viện xuất PDF chưa sẵn sàng.');
-    }
+    if (!window.html2pdf) throw new Error('Thư viện xuất PDF chưa sẵn sàng.');
     const html = window.DocTemplates.renderWorkScheduleHtml(month, year, rows);
     const holder = document.createElement('div');
     holder.className = 'pdf-export-mount landscape-mount';
@@ -104,7 +102,7 @@ window.DocExporter = (() => {
     } = window.docx;
 
     const FONT = 'Times New Roman';
-    const SIZE = 24; // 12pt
+    const SIZE = 24;
     const NO_BORDERS = {
       top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
       bottom: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
@@ -118,11 +116,15 @@ window.DocExporter = (() => {
       right: { style: BorderStyle.SINGLE, size: 6, color: '000000' }
     };
 
-    const sigBytes = signatureDataUrl ? window.AppUtils.dataUrlToUint8Array(signatureDataUrl) : null;
-    const sigDims = signatureDataUrl ? await getImageDimensions(signatureDataUrl) : null;
-    const sigFit = sigDims ? fitBox(sigDims.w, sigDims.h, 110, 48) : { width: 90, height: 42 };
+    async function prepareSigRun(dataUrl) {
+      if (!dataUrl) return null;
+      const bytes = window.AppUtils.dataUrlToUint8Array(dataUrl);
+      const dims = await getImageDimensions(dataUrl);
+      const fit = fitBox(dims.w, dims.h, 118, 52);
+      return new ImageRun({ data: bytes, transformation: fit });
+    }
 
-    function buildFormBlocks(form) {
+    async function buildFormBlocks(form) {
       const blocks = [];
       const unitLines = window.DocTemplates.getUnitLines(form);
       const amountNum = window.AppUtils.formatNumberVN(form.amount);
@@ -134,7 +136,6 @@ window.DocExporter = (() => {
       if (tabId === 'tab3') titleLines = ['GIẤY BIÊN NHẬN', 'NHẬN TIỀN CÔNG TÁC PHÍ'];
       else if (tabId === 'tab4') titleLines = ['GIẤY ĐỀ NGHỊ TẠM ỨNG'];
 
-      // Header Table (Left: Unit 3 lines; Right: Document Title)
       blocks.push(new Table({
         width: { size: 100, type: WidthType.PERCENTAGE },
         borders: { ...NO_BORDERS, insideHorizontal: NO_BORDERS.top, insideVertical: NO_BORDERS.top },
@@ -224,7 +225,6 @@ window.DocExporter = (() => {
         }));
       }
 
-      // Date Line
       const dateStr = tabId === 'tab3'
         ? `Hà Nội, ngày ${form.dateDay || '......'} tháng ${form.dateMonth || '......'} năm ${form.dateYear || '20......'}`
         : `Ngày ${form.dateDay || '......'} tháng ${form.dateMonth || '......'} năm ${form.dateYear || '20......'}`;
@@ -234,21 +234,36 @@ window.DocExporter = (() => {
         children: [new TextRun({ text: dateStr, italics: true, font: FONT, size: SIZE })]
       }));
 
-      // Signature Table (3 cols for Tab 4, 4 cols for Tabs 1, 2, 3)
       const cols = tabId === 'tab4'
         ? [
-            { title: 'Kế toán', name: form.signerAccountant || '' },
-            { title: 'Thủ quỹ', name: form.signerTreasurer || '' },
-            { title: 'Người đề nghị', name: form.signerProposer || form.fullName || '', isProposer: true }
+            { key: 'accountant', title: 'Kế toán', name: form.signerAccountant || '' },
+            { key: 'treasurer', title: 'Thủ quỹ', name: form.signerTreasurer || '' },
+            { key: 'proposer', title: 'Người đề nghị', name: form.signerProposer || form.fullName || '' }
           ]
         : [
-            { title: directorTitle, name: form.signerDirector || '' },
-            { title: 'Kế toán', name: form.signerAccountant || '' },
-            { title: 'Thủ quỹ', name: form.signerTreasurer || '' },
-            { title: tabId === 'tab3' ? 'Người nhận' : 'Người đề nghị', name: form.signerProposer || form.fullName || '', isProposer: true }
+            { key: 'director', title: directorTitle, name: form.signerDirector || '' },
+            { key: 'accountant', title: 'Kế toán', name: form.signerAccountant || '' },
+            { key: 'treasurer', title: 'Thủ quỹ', name: form.signerTreasurer || '' },
+            { key: 'proposer', title: tabId === 'tab3' ? 'Người nhận' : 'Người đề nghị', name: form.signerProposer || form.fullName || '' }
           ];
 
       const colPct = Math.floor(100 / cols.length);
+      const sigCells = [];
+      for (const c of cols) {
+        const sigDataUrl = window.DocTemplates.resolveSlotSignature(form, c.key, signatureDataUrl);
+        const run = await prepareSigRun(sigDataUrl);
+        sigCells.push(new TableCell({
+          width: { size: colPct, type: WidthType.PERCENTAGE },
+          borders: NO_BORDERS,
+          verticalAlign: VerticalAlign.CENTER,
+          children: [
+            run
+              ? new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 40, after: 40 }, children: [run] })
+              : new Paragraph({ spacing: { before: 340, after: 200 }, children: [new TextRun({ text: ' ', font: FONT, size: SIZE })] })
+          ]
+        }));
+      }
+
       const signRows = [
         new TableRow({
           children: cols.map((c) => new TableCell({
@@ -260,21 +275,7 @@ window.DocExporter = (() => {
             })]
           }))
         }),
-        new TableRow({
-          children: cols.map((c) => new TableCell({
-            width: { size: colPct, type: WidthType.PERCENTAGE },
-            borders: NO_BORDERS,
-            children: [
-              c.isProposer && sigBytes
-                ? new Paragraph({
-                    alignment: AlignmentType.CENTER,
-                    spacing: { before: 40, after: 40 },
-                    children: [new ImageRun({ data: sigBytes, transformation: sigFit })]
-                  })
-                : new Paragraph({ spacing: { before: 340, after: 200 }, children: [new TextRun({ text: ' ', font: FONT, size: SIZE })] })
-            ]
-          }))
-        })
+        new TableRow({ children: sigCells })
       ];
 
       if (form.showSignerNames) {
@@ -305,17 +306,16 @@ window.DocExporter = (() => {
       if (i > 0 && i % perPage === 0) {
         children.push(new Paragraph({ children: [new PageBreak()] }));
       } else if (i > 0 && perPage === 2) {
-        // Subtle spacing + dashed cut line between 2 forms on 1 A4 page
         children.push(new Paragraph({
           spacing: { before: 240, after: 240 },
           border: { bottom: { style: BorderStyle.DASHED, size: 6, color: '999999' } },
           children: [new TextRun({ text: '' })]
         }));
       }
-      children.push(...buildFormBlocks(formsList[i]));
+      const blocks = await buildFormBlocks(formsList[i]);
+      children.push(...blocks);
     }
 
-    // Attachments on separate A4 pages
     if (attachments && attachments.length > 0) {
       const count = attachments.length;
       if (count === 1) {
@@ -400,7 +400,7 @@ window.DocExporter = (() => {
       sections: [{
         properties: {
           page: {
-            size: { width: 11906, height: 16838 }, // A4 Portrait
+            size: { width: 11906, height: 16838 },
             margin: { top: 720, bottom: 720, left: 850, right: 850 }
           }
         },
@@ -420,7 +420,6 @@ window.DocExporter = (() => {
     } = window.docx;
 
     const FONT = 'Times New Roman';
-    const SIZE = 24;
     const BORDERS = {
       top: { style: BorderStyle.SINGLE, size: 6, color: '000000' },
       bottom: { style: BorderStyle.SINGLE, size: 6, color: '000000' },
@@ -498,9 +497,7 @@ window.DocExporter = (() => {
     const ws = wb.addWorksheet('Biểu mẫu', {
       pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
     });
-    ws.columns = [
-      { width: 22 }, { width: 22 }, { width: 22 }, { width: 24 }
-    ];
+    ws.columns = [{ width: 22 }, { width: 22 }, { width: 22 }, { width: 24 }];
 
     let rowIdx = 1;
     const fontBase = { name: 'Times New Roman', size: 12 };
@@ -570,47 +567,41 @@ window.DocExporter = (() => {
       ws.getCell(`C${rowIdx}`).alignment = { horizontal: 'center' };
       rowIdx++;
 
-      if (tabId === 'tab4') {
-        ['Kế toán', 'Thủ quỹ', 'Người đề nghị'].forEach((t, idx) => {
-          const colLetter = ['A', 'B', 'D'][idx];
-          ws.getCell(`${colLetter}${rowIdx}`).value = t;
-          ws.getCell(`${colLetter}${rowIdx}`).font = { ...fontBase, bold: true };
-          ws.getCell(`${colLetter}${rowIdx}`).alignment = { horizontal: 'center' };
-        });
-      } else {
-        [form.directorRole || 'Giám đốc', 'Kế toán', 'Thủ quỹ', tabId === 'tab3' ? 'Người nhận' : 'Người đề nghị'].forEach((t, idx) => {
-          const colLetter = ['A', 'B', 'C', 'D'][idx];
-          ws.getCell(`${colLetter}${rowIdx}`).value = t;
-          ws.getCell(`${colLetter}${rowIdx}`).font = { ...fontBase, bold: true };
-          ws.getCell(`${colLetter}${rowIdx}`).alignment = { horizontal: 'center' };
-        });
-      }
-      const sigRowTop = rowIdx + 1;
-      if (signatureDataUrl) {
-        const imgId = wb.addImage({ base64: signatureDataUrl, extension: 'png' });
-        ws.addImage(imgId, { tl: { col: 3.15, row: sigRowTop - 0.8 }, ext: { width: 110, height: 50 } });
-      }
+      const sigSlots = tabId === 'tab4'
+        ? [
+            { key: 'accountant', colLetter: 'A', colNum: 0, title: 'Kế toán', name: form.signerAccountant || '' },
+            { key: 'treasurer', colLetter: 'B', colNum: 1, title: 'Thủ quỹ', name: form.signerTreasurer || '' },
+            { key: 'proposer', colLetter: 'D', colNum: 3, title: 'Người đề nghị', name: form.signerProposer || form.fullName || '' }
+          ]
+        : [
+            { key: 'director', colLetter: 'A', colNum: 0, title: form.directorRole || 'Giám đốc', name: form.signerDirector || '' },
+            { key: 'accountant', colLetter: 'B', colNum: 1, title: 'Kế toán', name: form.signerAccountant || '' },
+            { key: 'treasurer', colLetter: 'C', colNum: 2, title: 'Thủ quỹ', name: form.signerTreasurer || '' },
+            { key: 'proposer', colLetter: 'D', colNum: 3, title: tabId === 'tab3' ? 'Người nhận' : 'Người đề nghị', name: form.signerProposer || form.fullName || '' }
+          ];
+
+      sigSlots.forEach((slot) => {
+        ws.getCell(`${slot.colLetter}${rowIdx}`).value = slot.title;
+        ws.getCell(`${slot.colLetter}${rowIdx}`).font = { ...fontBase, bold: true };
+        ws.getCell(`${slot.colLetter}${rowIdx}`).alignment = { horizontal: 'center' };
+        const sigDataUrl = window.DocTemplates.resolveSlotSignature(form, slot.key, signatureDataUrl);
+        if (sigDataUrl) {
+          const imgId = wb.addImage({ base64: sigDataUrl, extension: 'png' });
+          ws.addImage(imgId, { tl: { col: slot.colNum + 0.12, row: rowIdx + 0.2 }, ext: { width: 112, height: 50 } });
+        }
+      });
+
       rowIdx += 4;
       if (form.showSignerNames) {
-        if (tabId === 'tab4') {
-          ws.getCell(`A${rowIdx}`).value = form.signerAccountant || '';
-          ws.getCell(`B${rowIdx}`).value = form.signerTreasurer || '';
-          ws.getCell(`D${rowIdx}`).value = form.signerProposer || form.fullName || '';
-        } else {
-          ws.getCell(`A${rowIdx}`).value = form.signerDirector || '';
-          ws.getCell(`B${rowIdx}`).value = form.signerAccountant || '';
-          ws.getCell(`C${rowIdx}`).value = form.signerTreasurer || '';
-          ws.getCell(`D${rowIdx}`).value = form.signerProposer || form.fullName || '';
-        }
-        ['A', 'B', 'C', 'D'].forEach((col) => {
-          ws.getCell(`${col}${rowIdx}`).font = { ...fontBase, bold: true };
-          ws.getCell(`${col}${rowIdx}`).alignment = { horizontal: 'center' };
+        sigSlots.forEach((slot) => {
+          ws.getCell(`${slot.colLetter}${rowIdx}`).value = slot.name;
+          ws.getCell(`${slot.colLetter}${rowIdx}`).font = { ...fontBase, bold: true };
+          ws.getCell(`${slot.colLetter}${rowIdx}`).alignment = { horizontal: 'center' };
         });
         rowIdx++;
       }
     });
 
-    // Separate Sheet for Attachments
     if (attachments && attachments.length > 0) {
       const wsAtt = wb.addWorksheet('Chứng từ đính kèm', {
         pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }

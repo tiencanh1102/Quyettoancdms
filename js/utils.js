@@ -476,28 +476,63 @@ window.AppUtils = (() => {
     });
   }
 
-  // Check version.json and clear browser caches automatically on new release (preserves IndexedDB!)
-  async function checkAndClearCacheOnUpdate() {
+  // V3: Tự động kiểm tra version.json & xoá sạch cache + Service Worker cũ trên mọi thiết bị khi có bản mới (giữ nguyên IndexedDB & dữ liệu!)
+  async function clearBrowserCachesAndReload(newVersion) {
     try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if (navigator.serviceWorker) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(async (r) => {
+          try { if (r.active) r.active.postMessage({ type: 'CLEAR_ALL_CACHES' }); } catch (_) {}
+          try { await r.unregister(); } catch (_) {}
+        }));
+      }
+    } catch (_) {}
+    if (newVersion) {
+      localStorage.setItem('qtdt_app_version', newVersion);
+      sessionStorage.setItem('qtdt_reloaded_for_ver', newVersion);
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('_v', newVersion || String(Date.now()));
+    window.location.replace(url.toString());
+  }
+
+  async function checkAndClearCacheOnUpdate(onBeforeReload) {
+    if (!location.protocol.startsWith('http')) return false;
+    try {
+      // Dọn tham số ?_v=... trên thanh địa chỉ sau khi vừa reload bản mới xong
+      const curUrl = new URL(window.location.href);
+      if (curUrl.searchParams.has('_v')) {
+        curUrl.searchParams.delete('_v');
+        window.history.replaceState({}, '', curUrl.pathname + curUrl.search + curUrl.hash);
+      }
+
       const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) return false;
       const data = await res.json();
+      const remoteVer = String(data.version || '').trim();
+      if (!remoteVer) return false;
+
+      const loadedVer = String((window.APP_CONFIG && window.APP_CONFIG.APP_VERSION) || '').trim();
       const storedVer = localStorage.getItem('qtdt_app_version');
-      if (data.version && storedVer && storedVer !== data.version) {
-        if ('caches' in window) {
-          const keys = await caches.keys();
-          await Promise.all(keys.map((k) => caches.delete(k)));
+      const alreadyReloadedFor = sessionStorage.getItem('qtdt_reloaded_for_ver');
+
+      const mismatchLoaded = loadedVer && loadedVer !== remoteVer;
+      const mismatchStored = storedVer && storedVer !== remoteVer;
+
+      if ((mismatchLoaded || mismatchStored) && alreadyReloadedFor !== remoteVer) {
+        if (typeof onBeforeReload === 'function') {
+          try { onBeforeReload(remoteVer); } catch (_) {}
         }
-        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-          navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_ALL_CACHES' });
-        }
-        localStorage.setItem('qtdt_app_version', data.version);
-        window.location.reload();
+        await new Promise((r) => setTimeout(r, 350));
+        await clearBrowserCachesAndReload(remoteVer);
         return true;
       }
-      if (data.version) {
-        localStorage.setItem('qtdt_app_version', data.version);
-      }
+
+      localStorage.setItem('qtdt_app_version', remoteVer);
     } catch (_) {}
     return false;
   }
@@ -528,6 +563,7 @@ window.AppUtils = (() => {
     compressImageFile,
     convertPdfToImages,
     processSignatureImage,
+    clearBrowserCachesAndReload,
     checkAndClearCacheOnUpdate,
     dataUrlToUint8Array
   };

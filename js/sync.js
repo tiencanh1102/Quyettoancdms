@@ -4,6 +4,8 @@ window.SyncEngine = (() => {
     progress: 0,
     isBusy: false,
     dirty: false,
+    cfProxyAvailable: false,
+    cfProxyChecked: false,
     timerId: null,
     listeners: []
   };
@@ -23,15 +25,17 @@ window.SyncEngine = (() => {
   function getSyncConfig() {
     try {
       const raw = localStorage.getItem('qtdt_sync_config');
-      return raw ? JSON.parse(raw) : {
-        scriptUrl: '',
-        useCloudflareProxy: false,
-        r2Endpoint: '/api/r2',
-        r2Token: '',
-        teraboxUrl: ''
+      const parsed = raw ? JSON.parse(raw) : {};
+      return {
+        scriptUrl: parsed.scriptUrl || '',
+        // Mặc định ưu tiên Cloudflare Proxy (/api/sync) nếu đã cấu hình Secret bên Cloudflare
+        useCloudflareProxy: parsed.useCloudflareProxy !== undefined ? !!parsed.useCloudflareProxy : true,
+        r2Endpoint: parsed.r2Endpoint || '/api/r2',
+        r2Token: parsed.r2Token || '',
+        teraboxUrl: parsed.teraboxUrl || ''
       };
     } catch (_) {
-      return { scriptUrl: '', useCloudflareProxy: false, r2Endpoint: '/api/r2', r2Token: '', teraboxUrl: '' };
+      return { scriptUrl: '', useCloudflareProxy: true, r2Endpoint: '/api/r2', r2Token: '', teraboxUrl: '' };
     }
   }
 
@@ -39,10 +43,44 @@ window.SyncEngine = (() => {
     localStorage.setItem('qtdt_sync_config', JSON.stringify(cfg));
   }
 
+  // Tự động kiểm tra xem Cloudflare Pages đã gắn Secret APPS_SCRIPT_URL tại /api/sync chưa
+  async function detectCloudflareProxy() {
+    if (!location.protocol.startsWith('http')) {
+      state.cfProxyAvailable = false;
+      state.cfProxyChecked = true;
+      return false;
+    }
+    try {
+      const res = await fetch('/api/sync?ping=1', { cache: 'no-store' });
+      if (res.ok) {
+        const j = await res.json();
+        state.cfProxyAvailable = !!(j && j.ok && j.configured);
+      } else {
+        state.cfProxyAvailable = false;
+      }
+    } catch (_) {
+      state.cfProxyAvailable = false;
+    }
+    state.cfProxyChecked = true;
+    return state.cfProxyAvailable;
+  }
+
   function getActiveScriptEndpoint() {
     const cfg = getSyncConfig();
-    if (cfg.useCloudflareProxy) return '/api/sync';
-    return (cfg.scriptUrl || '').trim();
+    const customUrl = (cfg.scriptUrl || '').trim();
+    // Nếu quản trị viên tắt proxy và điền link trực tiếp
+    if (customUrl && cfg.useCloudflareProxy === false) {
+      return customUrl;
+    }
+    // Nếu Cloudflare Secrets Proxy (/api/sync) hoạt động -> luôn dùng cho cả Admin & mọi thiết bị mới của Thành viên!
+    if (state.cfProxyAvailable) {
+      return '/api/sync';
+    }
+    // Fallback nếu chưa gắn Secret Cloudflare nhưng có điền link trực tiếp
+    if (customUrl) {
+      return customUrl;
+    }
+    return '';
   }
 
   function isDeviceSyncedForUser(userId) {
@@ -73,8 +111,11 @@ window.SyncEngine = (() => {
   }
 
   async function callBackend(payload) {
+    if (!state.cfProxyChecked) {
+      await detectCloudflareProxy();
+    }
     const endpoint = getActiveScriptEndpoint();
-    if (!endpoint) throw new Error('Chưa gắn link Google Apps Script');
+    if (!endpoint) throw new Error('Chưa gắn link đồng bộ máy chủ');
 
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -90,8 +131,67 @@ window.SyncEngine = (() => {
     }
   }
 
+  async function fetchPublicUsers() {
+    if (!state.cfProxyChecked) await detectCloudflareProxy();
+    const endpoint = getActiveScriptEndpoint();
+    if (!endpoint) return null;
+    try {
+      const res = await callBackend({ action: 'getPublicUsers' });
+      if (res && res.ok && Array.isArray(res.users) && res.users.length > 0) {
+        return res.users;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  // V3: Cập nhật tên hiển thị / chữ ký / mật khẩu trực tiếp lên bảng Users ngay lập tức (dùng cho cả Admin & Thành viên)
+  async function updateUserAccountOnServer(params) {
+    if (!state.cfProxyChecked) await detectCloudflareProxy();
+    const endpoint = getActiveScriptEndpoint();
+    if (!endpoint) {
+      return { ok: true, localOnly: true };
+    }
+    let waitCount = 0;
+    while (state.isBusy && waitCount < 30) {
+      await new Promise((r) => setTimeout(r, 120));
+      waitCount++;
+    }
+    state.isBusy = true;
+    emit({ status: 'syncing_up', progress: 25 });
+    try {
+      const res = await callBackend({
+        action: params.newPinHash ? 'changePassword' : 'updateMemberSelf',
+        userId: params.userId,
+        oldPinHash: params.oldPinHash,
+        pinHash: params.oldPinHash,
+        newPinSalt: params.newPinSalt,
+        newPinHash: params.newPinHash,
+        newPinLen: params.newPinLen,
+        displayName: params.displayName,
+        recoveryEmail: params.recoveryEmail,
+        signature: params.signature,
+        unitName: params.unitName,
+        logo: params.logo,
+        userSnapshot: params.userSnapshot
+      });
+      if (!res || !res.ok) {
+        emit({ status: 'error', progress: 0 });
+        return { ok: false, error: (res && res.error) || 'Máy chủ từ chối cập nhật tài khoản.' };
+      }
+      // Lưu ý: KHÔNG tự mở khoá thiết bị mới nếu người dùng chưa đồng bộ xuống lần đầu
+      emit({ status: isDeviceSyncedForUser(params.userId) ? 'synced' : 'needs_initial_pull', progress: 100 });
+      return { ok: true, synced: true, user: res.user };
+    } catch (err) {
+      emit({ status: 'error', progress: 0 });
+      return { ok: false, error: err.message || 'Lỗi kết nối máy chủ.' };
+    } finally {
+      state.isBusy = false;
+    }
+  }
+
   async function syncDown(currentUser, onDataMerged) {
     if (state.isBusy) return false;
+    if (!state.cfProxyChecked) await detectCloudflareProxy();
     const endpoint = getActiveScriptEndpoint();
     if (!endpoint) {
       emit({ status: 'unlinked', progress: 0 });
@@ -102,7 +202,7 @@ window.SyncEngine = (() => {
     emit({ status: 'syncing_down', progress: 5 });
 
     try {
-      const progTask = animateProgress(5, 82, 420, 'syncing_down');
+      const progTask = animateProgress(5, 82, 380, 'syncing_down');
       const res = await callBackend({
         action: 'syncDown',
         userId: currentUser.id,
@@ -119,7 +219,8 @@ window.SyncEngine = (() => {
         await onDataMerged(res.data || {});
       }
 
-      await animateProgress(82, 100, 180, 'syncing_down');
+      await animateProgress(82, 100, 160, 'syncing_down');
+      // Mở khoá đồng bộ 2 chiều liên tục sau khi đã đồng bộ xuống hoàn tất trên thiết bị mới!
       markDeviceSyncedForUser(currentUser.id, true);
       state.dirty = false;
       emit({ status: 'synced', progress: 100 });
@@ -133,13 +234,21 @@ window.SyncEngine = (() => {
     }
   }
 
-  async function syncUp(currentUser, payloadBuilder) {
-    if (state.isBusy) return false;
-    // Khóa đồng bộ đẩy lên nếu thiết bị mới chưa tải dữ liệu từ máy chủ xuống!
+  async function syncUp(currentUser, payloadBuilder, forceImmediate = false) {
+    if (state.isBusy && !forceImmediate) return false;
+    if (forceImmediate) {
+      let waitCount = 0;
+      while (state.isBusy && waitCount < 30) {
+        await new Promise((r) => setTimeout(r, 120));
+        waitCount++;
+      }
+    }
+    // NGUYÊN TẮC CỐT LÕI: Thiết bị mới / tài khoản đăng nhập lần đầu KHOÁ chặt chiều đồng bộ lên!
     if (!isDeviceSyncedForUser(currentUser.id)) {
       emit({ status: 'needs_initial_pull', progress: 0 });
       return false;
     }
+    if (!state.cfProxyChecked) await detectCloudflareProxy();
     const endpoint = getActiveScriptEndpoint();
     if (!endpoint) {
       emit({ status: 'unlinked', progress: 0 });
@@ -151,7 +260,7 @@ window.SyncEngine = (() => {
 
     try {
       const dataToPush = typeof payloadBuilder === 'function' ? await payloadBuilder() : payloadBuilder;
-      const progTask = animateProgress(5, 84, 380, 'syncing_up');
+      const progTask = animateProgress(5, 84, 340, 'syncing_up');
       const res = await callBackend({
         action: 'syncUp',
         userId: currentUser.id,
@@ -165,7 +274,7 @@ window.SyncEngine = (() => {
         throw new Error((res && res.error) || 'Đồng bộ lên thất bại');
       }
 
-      await animateProgress(84, 100, 160, 'syncing_up');
+      await animateProgress(84, 100, 150, 'syncing_up');
       state.dirty = false;
       emit({ status: 'synced', progress: 100 });
       return true;
@@ -178,7 +287,6 @@ window.SyncEngine = (() => {
     }
   }
 
-  // Upload attachment directly to Cloudflare R2 via /api/r2 (or custom Worker URL)
   async function uploadAttachmentToR2(attachmentObj, userId) {
     const cfg = getSyncConfig();
     const r2Url = (cfg.r2Endpoint || '/api/r2').trim();
@@ -207,7 +315,6 @@ window.SyncEngine = (() => {
       }
       return { uploaded: false, reason: (json && json.error) || 'r2_error' };
     } catch (err) {
-      // Nếu chưa cấu hình R2 trên Cloudflare, vẫn giữ bản cục bộ trong IndexedDB để không gián đoạn công việc
       console.warn('R2 upload fallback (local IndexedDB kept):', err.message);
       return { uploaded: false, reason: err.message };
     }
@@ -281,7 +388,6 @@ window.SyncEngine = (() => {
       if (state.dirty) {
         await syncUp(user, buildPayload);
       } else if (tick % 3 === 0) {
-        // Mỗi 30s tự động kiểm tra cập nhật mới từ máy chủ (dữ liệu dùng chung, thông báo...)
         await syncDown(user, onMerge);
       }
     }, window.APP_CONFIG.SYNC_INTERVAL_MS);
@@ -312,10 +418,14 @@ window.SyncEngine = (() => {
     subscribe,
     getSyncConfig,
     saveSyncConfig,
+    detectCloudflareProxy,
     getActiveScriptEndpoint,
     isDeviceSyncedForUser,
     markDeviceSyncedForUser,
     markDirty,
+    fetchPublicUsers,
+    updateUserAccountOnServer,
+    changePasswordOnServer: updateUserAccountOnServer,
     syncDown,
     syncUp,
     uploadAttachmentToR2,

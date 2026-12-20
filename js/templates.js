@@ -19,6 +19,15 @@ window.DocTemplates = (() => {
     return (form.customUnit3 || form.customUnit1 || 'KHÁC').replace(/[()]/g, '').trim();
   }
 
+  function resolveSlotSignature(form, slotKey, defaultProposerSig) {
+    const sigs = (form && form.signatures) || {};
+    if (slotKey === 'proposer') {
+      if (sigs.proposer === '__NONE__') return '';
+      return sigs.proposer || defaultProposerSig || '';
+    }
+    return sigs[slotKey] || '';
+  }
+
   function renderUnitBlockHtml(lines) {
     return lines
       .map((line) => `<div style="font-weight:bold;text-transform:uppercase;line-height:1.25;">${esc(line)}</div>`)
@@ -34,13 +43,23 @@ window.DocTemplates = (() => {
       : `Ngày ${esc(d)} tháng ${esc(m)} năm ${esc(y)}`;
   }
 
-  function renderSignatureImg(signatureDataUrl) {
-    if (!signatureDataUrl) return '<div class="a4-sig-space"></div>';
-    return `<div class="a4-sig-space"><img src="${signatureDataUrl}" alt="Chữ ký" class="a4-sig-img" /></div>`;
+  function renderSignatureCellHtml(form, formIdx, slotKey, slotLabel, defaultProposerSig, interactive) {
+    const sigUrl = resolveSlotSignature(form, slotKey, defaultProposerSig);
+    const cls = interactive ? 'a4-sig-space sign-interactive' : 'a4-sig-space';
+    const attrs = interactive
+      ? `data-sign-slot="${slotKey}" data-sign-form-idx="${formIdx}" data-sign-label="${esc(slotLabel)}" title="Bấm để ký trực tiếp mục ${esc(slotLabel)}"`
+      : '';
+    if (sigUrl) {
+      return `<div class="${cls}" ${attrs}><img src="${sigUrl}" alt="Chữ ký ${esc(slotLabel)}" class="a4-sig-img" /></div>`;
+    }
+    if (interactive) {
+      return `<div class="${cls}" ${attrs}><span class="a4-sig-placeholder">✍️ Bấm để ký</span></div>`;
+    }
+    return `<div class="${cls}"></div>`;
   }
 
-  // Tab 1 & Tab 2: GIẤY ĐỀ XUẤT THANH TOÁN
-  function renderPaymentProposalHtml(form, signatureDataUrl) {
+  // Tab 1 & Tab 2: GIẤY ĐỀ XUẤT THANH TOÁN (4 vị trí ký)
+  function renderPaymentProposalHtml(form, formIdx, defaultProposerSig, interactive) {
     const unitLines = getUnitLines(form);
     const amountNum = window.AppUtils.formatNumberVN(form.amount);
     const currency = form.currency || 'VNĐ';
@@ -73,10 +92,10 @@ window.DocTemplates = (() => {
             <th>Người đề nghị</th>
           </tr>
           <tr>
-            <td><div class="a4-sig-space"></div></td>
-            <td><div class="a4-sig-space"></div></td>
-            <td><div class="a4-sig-space"></div></td>
-            <td>${renderSignatureImg(signatureDataUrl)}</td>
+            <td>${renderSignatureCellHtml(form, formIdx, 'director', directorTitle, defaultProposerSig, interactive)}</td>
+            <td>${renderSignatureCellHtml(form, formIdx, 'accountant', 'Kế toán', defaultProposerSig, interactive)}</td>
+            <td>${renderSignatureCellHtml(form, formIdx, 'treasurer', 'Thủ quỹ', defaultProposerSig, interactive)}</td>
+            <td>${renderSignatureCellHtml(form, formIdx, 'proposer', 'Người đề nghị', defaultProposerSig, interactive)}</td>
           </tr>
           ${showNames ? `
           <tr class="a4-signer-names">
@@ -90,8 +109,8 @@ window.DocTemplates = (() => {
     `;
   }
 
-  // Tab 3: GIẤY BIÊN NHẬN NHẬN TIỀN CÔNG TÁC PHÍ (nhiều ngày & 1 ngày)
-  function renderTravelReceiptHtml(form, signatureDataUrl) {
+  // Tab 3: GIẤY BIÊN NHẬN NHẬN TIỀN CÔNG TÁC PHÍ (4 vị trí ký)
+  function renderTravelReceiptHtml(form, formIdx, defaultProposerSig, interactive) {
     const unitLines = getUnitLines(form);
     const amountNum = window.AppUtils.formatNumberVN(form.amount);
     const currency = form.currency || 'VNĐ';
@@ -133,10 +152,10 @@ window.DocTemplates = (() => {
             <th>Người nhận</th>
           </tr>
           <tr>
-            <td><div class="a4-sig-space"></div></td>
-            <td><div class="a4-sig-space"></div></td>
-            <td><div class="a4-sig-space"></div></td>
-            <td>${renderSignatureImg(signatureDataUrl)}</td>
+            <td>${renderSignatureCellHtml(form, formIdx, 'director', directorTitle, defaultProposerSig, interactive)}</td>
+            <td>${renderSignatureCellHtml(form, formIdx, 'accountant', 'Kế toán', defaultProposerSig, interactive)}</td>
+            <td>${renderSignatureCellHtml(form, formIdx, 'treasurer', 'Thủ quỹ', defaultProposerSig, interactive)}</td>
+            <td>${renderSignatureCellHtml(form, formIdx, 'proposer', 'Người nhận', defaultProposerSig, interactive)}</td>
           </tr>
           ${showNames ? `
           <tr class="a4-signer-names">
@@ -150,8 +169,8 @@ window.DocTemplates = (() => {
     `;
   }
 
-  // Tab 4: GIẤY ĐỀ NGHỊ TẠM ỨNG (3 cột ký theo đúng mẫu: Kế toán | Thủ quỹ | Người đề nghị)
-  function renderAdvanceRequestHtml(form, signatureDataUrl) {
+  // Tab 4: GIẤY ĐỀ NGHỊ TẠM ỨNG (3 vị trí ký: Kế toán | Thủ quỹ | Người đề nghị)
+  function renderAdvanceRequestHtml(form, formIdx, defaultProposerSig, interactive) {
     const unitLines = getUnitLines(form);
     const amountNum = window.AppUtils.formatNumberVN(form.amount);
     const currency = form.currency || 'VNĐ';
@@ -181,9 +200,9 @@ window.DocTemplates = (() => {
             <th>Người đề nghị</th>
           </tr>
           <tr>
-            <td><div class="a4-sig-space"></div></td>
-            <td><div class="a4-sig-space"></div></td>
-            <td>${renderSignatureImg(signatureDataUrl)}</td>
+            <td>${renderSignatureCellHtml(form, formIdx, 'accountant', 'Kế toán', defaultProposerSig, interactive)}</td>
+            <td>${renderSignatureCellHtml(form, formIdx, 'treasurer', 'Thủ quỹ', defaultProposerSig, interactive)}</td>
+            <td>${renderSignatureCellHtml(form, formIdx, 'proposer', 'Người đề nghị', defaultProposerSig, interactive)}</td>
           </tr>
           ${showNames ? `
           <tr class="a4-signer-names">
@@ -196,16 +215,12 @@ window.DocTemplates = (() => {
     `;
   }
 
-  function renderSingleForm(tabId, form, signatureDataUrl) {
-    if (tabId === 'tab3') return renderTravelReceiptHtml(form, signatureDataUrl);
-    if (tabId === 'tab4') return renderAdvanceRequestHtml(form, signatureDataUrl);
-    return renderPaymentProposalHtml(form, signatureDataUrl);
+  function renderSingleForm(tabId, form, formIdx, defaultProposerSig, interactive) {
+    if (tabId === 'tab3') return renderTravelReceiptHtml(form, formIdx, defaultProposerSig, interactive);
+    if (tabId === 'tab4') return renderAdvanceRequestHtml(form, formIdx, defaultProposerSig, interactive);
+    return renderPaymentProposalHtml(form, formIdx, defaultProposerSig, interactive);
   }
 
-  // Render Attachment Pages (Always on separate A4 pages!)
-  // 1 file -> full A4 (or half A4 if form.singleAttHalf)
-  // 2 files -> 2 halves of A4
-  // 3+ files -> 3x3 bordered table (9 cells/page, labeled "Chứng từ 1", "Chứng từ 2", ...)
   function renderAttachmentPagesHtml(attachments = [], singleHalf = false) {
     if (!attachments || attachments.length === 0) return '';
     const count = attachments.length;
@@ -237,7 +252,6 @@ window.DocTemplates = (() => {
       `;
     }
 
-    // 3+ files: 3x3 grid pages (9 cells per A4 page)
     let html = '';
     const totalPages = Math.ceil(count / 9);
     for (let p = 0; p < totalPages; p++) {
@@ -274,15 +288,14 @@ window.DocTemplates = (() => {
     return html;
   }
 
-  // Render full batch of forms + attachment pages
-  function renderDocumentPagesHtml(tabId, formsList, layoutMode = 'two', signatureDataUrl = '', attachments = [], singleHalf = false) {
+  function renderDocumentPagesHtml(tabId, formsList, layoutMode = 'two', defaultProposerSig = '', attachments = [], singleHalf = false, interactive = false) {
     const pages = [];
     const perPage = layoutMode === 'one' ? 1 : 2;
     for (let i = 0; i < formsList.length; i += perPage) {
       const slice = formsList.slice(i, i + perPage);
       const inner = slice.map((f, idx) => `
         <div class="a4-slot ${perPage === 2 ? 'slot-half' : 'slot-full'} ${idx === 1 ? 'slot-second' : ''}">
-          ${renderSingleForm(tabId, f, signatureDataUrl)}
+          ${renderSingleForm(tabId, f, i + idx, defaultProposerSig, interactive)}
         </div>
       `).join(perPage === 2 && slice.length === 2 ? '<div class="a4-cut-line"></div>' : '');
       pages.push(`<div class="a4-page ${perPage === 2 ? 'mode-two' : 'mode-one'}">${inner}</div>`);
@@ -291,7 +304,6 @@ window.DocTemplates = (() => {
     return pages.join('') + attHtml;
   }
 
-  // Tab 5: Lịch công tác A4 Landscape preview/export
   function renderWorkScheduleHtml(month, year, rows = []) {
     const displayRows = rows.length > 0 ? rows : [{ day: '', weekday: '', unit: '', lecturer: '', content: '', legalEntity: '', allowance: '', note: '' }];
     return `
@@ -334,6 +346,7 @@ window.DocTemplates = (() => {
   return {
     getUnitLines,
     getUnitShortName,
+    resolveSlotSignature,
     renderDocumentPagesHtml,
     renderAttachmentPagesHtml,
     renderWorkScheduleHtml
