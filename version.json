@@ -1,5 +1,5 @@
 {
-  "version": "3.1.0",
+  "version": "3.2.0",
   "buildDate": "2026-12-20",
-  "notes": "V3.1.0: Căn thẳng thanh tab với 4 icon tiêu đề, tự đồng bộ xuống ngay khi đăng nhập thiết bị mới qua Cloudflare, popup danh sách chọn nhanh Tên/Nơi đến/Lý do, tự tra cứu địa chỉ công ty áp định mức công tác phí (tuỳ chỉnh trong Cài đặt), AMSCT chuẩn 3 dòng, Bằng chữ thẳng, nới rộng ô ký, sửa nhảy màn hình Cài đặt chức vụ, đa điểm 1 ngón ký / 2 ngón zoom-pan trên điện thoại."
+  "notes": "V3.2.0: Đồng bộ 2 chiều theo bản ghi (Điện thoại <-> Máy tính không đè nhau, mở khoá ngay sau kéo lần đầu), R2 chỉ lưu tệp đã lưu lịch sử/xuất & tự xoá trên R2 khi xoá tệp, hiệu ứng hạt tải chứng từ (<3MB giữ nguyên, >3MB nén <=3MB), màn hình đăng nhập I OFFICE CDMS vừa khít màn hình + hiệu ứng xác thực xanh lá, sửa lỗi vuốt trái & khuyết chữ Xem và Ký trên điện thoại, 1 dòng ngày tháng năm lập phiếu trên mobile."
 }
