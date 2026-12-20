@@ -1,6 +1,5 @@
 // Cloudflare Pages Function: /api/sync
 // Tự động nhận diện Secret APPS_SCRIPT_URL trên Cloudflare Pages cho cả Quản trị viên & Thành viên trên mọi thiết bị mới.
-// Cài đặt tại: Cloudflare Pages -> Settings -> Variables and Secrets -> thêm Secret tên: APPS_SCRIPT_URL
 
 function corsHeaders() {
   return {
@@ -12,8 +11,28 @@ function corsHeaders() {
 
 function getTargetUrl(env) {
   if (!env) return '';
-  const raw = env.APPS_SCRIPT_URL || env.SCRIPT_URL || env.GOOGLE_SCRIPT_URL || '';
-  return String(raw).trim();
+  const candidates = [
+    env.APPS_SCRIPT_URL,
+    env.SCRIPT_URL,
+    env.GOOGLE_SCRIPT_URL,
+    env.GAS_URL,
+    env.SYNC_URL,
+    env.LINK_SCRIPT,
+    env.LINK_DONG_BO
+  ];
+  for (const val of candidates) {
+    if (val && String(val).trim().startsWith('http')) {
+      return String(val).trim();
+    }
+  }
+  // Fallback: tự tìm biến môi trường bất kỳ có giá trị chứa script.google.com/macros/
+  for (const k of Object.keys(env)) {
+    const v = env[k];
+    if (typeof v === 'string' && v.includes('script.google.com/macros/')) {
+      return v.trim();
+    }
+  }
+  return '';
 }
 
 export async function onRequestOptions() {
@@ -23,7 +42,7 @@ export async function onRequestOptions() {
 export async function onRequestGet({ env }) {
   const configured = !!getTargetUrl(env);
   return new Response(
-    JSON.stringify({ ok: true, configured, version: '3.0.0' }),
+    JSON.stringify({ ok: true, configured, version: '3.1.0' }),
     {
       status: 200,
       headers: {
@@ -39,7 +58,7 @@ export async function onRequestPost({ request, env }) {
   const targetUrl = getTargetUrl(env);
   if (!targetUrl) {
     return new Response(
-      JSON.stringify({ ok: false, error: 'Chưa cấu hình Secret APPS_SCRIPT_URL trên Cloudflare Pages.' }),
+      JSON.stringify({ ok: false, error: 'Chưa cấu hình Secret APPS_SCRIPT_URL trên Cloudflare Pages (hoặc chưa Retry deployment sau khi thêm Secret).' }),
       {
         status: 500,
         headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders() }
