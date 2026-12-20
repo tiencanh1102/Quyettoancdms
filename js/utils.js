@@ -205,39 +205,21 @@ window.AppUtils = (() => {
     return `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
   }
 
-  function extractCourseName(reasonText) {
-    const text = String(reasonText || '').trim();
-    if (!text) return '';
-    const quoteMatch = text.match(/[“"«']([^”"»']{4,160})[”"»']/);
-    if (quoteMatch) return quoteMatch[1].trim();
-    const patterns = [
-      /(?:khóa\s*(?:học|đào tạo)|lớp\s*(?:học|đào tạo|tập huấn)|chương trình|chuyên đề)\s*[:\-–]?\s*([^.,;\n]{4,140})/i,
-      /(?:giảng dạy|đi lớp|tổ chức lớp|phục vụ lớp|công tác lớp)\s*[:\-–]?\s*([^.,;\n]{4,140})/i
-    ];
-    for (const rx of patterns) {
-      const m = text.match(rx);
-      if (m && m[1]) {
-        return m[1].replace(/\s+(tại|ở|ngày|tháng|đợt|từ ngày).*$/i, '').trim();
-      }
-    }
-    return text.length > 90 ? text.slice(0, 90).trim() + '...' : text;
-  }
-
-
-  // ==================== V3.3: TỰ NHẬN DIỆN TÊN GIẢNG VIÊN VIẾT HOA TỪ MỤC LÝ DO THANH TOÁN ====================
+  // ==================== V3.4: NHẬN DIỆN TÊN GIẢNG VIÊN, NỘI DUNG GIẢNG DẠY & ĐƠN VỊ TỪ LÝ DO ====================
   const VN_SURNAMES = new Set([
     'nguyen', 'tran', 'le', 'pham', 'hoang', 'huynh', 'phan', 'vu', 'vo', 'dang',
     'bui', 'do', 'ho', 'ngo', 'duong', 'ly', 'cao', 'ta', 'mai', 'trinh', 'dao',
     'doan', 'lam', 'phung', 'truong', 'dinh', 'luong', 'thai', 'chau', 'tong',
     'quach', 'lai', 'chu', 'khong', 'kieu', 'vuong', 'tu', 'nghiem', 'than', 'ton',
-    'mac', 'diep', 'hua', 'ha', 'luu', 'la', 'tang', 'doan', 'ninh', 'van', 'trieu',
+    'mac', 'diep', 'hua', 'ha', 'luu', 'la', 'tang', 'ninh', 'van', 'trieu',
     'que', 'thach', 'ma', 'dong', 'giap', 'bach', 'can', 'khuat', 'nguy', 'quynh',
     'vi', 'nong', 'lo', 'cam', 'sam', 'au', 'bien', 'banh', 'cu', 'dam', 'khuong',
     'luc', 'man', 'nhan', 'nham', 'on', 'su', 'tieu', 'to', 'uong', 'vong', 'yen',
     'phuong', 'quang', 'quoc', 'ngoc', 'an', 'anh', 'bac', 'bao', 'chi', 'cong',
     'duy', 'gia', 'hai', 'huy', 'khanh', 'kim', 'lien', 'minh', 'nam', 'nhu',
     'oanh', 'phuc', 'son', 'tam', 'tan', 'thanh', 'thao', 'thien', 'thu', 'thuy',
-    'tien', 'trung', 'tuan', 'ung', 'xuan'
+    'tien', 'trung', 'tuan', 'ung', 'xuan', 'nghi', 'nhung', 'hien', 'hoa', 'hung',
+    'khang', 'khoa', 'kien', 'lan', 'linh', 'loc', 'long', 'my', 'nga', 'nghia'
   ]);
 
   const NON_PERSON_WORDS = new Set([
@@ -245,13 +227,14 @@ window.AppUtils = (() => {
     'ngan', 'hang', 'co', 'phan', 'trach', 'nhiem', 'huu', 'han', 'tnhh', 'mtv', 'viet',
     'nam', 'ha', 'noi', 'bac', 'giang', 'ninh', 'da', 'nang', 'minh', 'sai', 'gon',
     'hai', 'phong', 'quang', 'thanh', 'hoa', 'nghe', 'tinh', 'phu', 'tho', 'vinh', 'phuc',
-    'hung', 'yen', 'thai', 'binh', 'nguyen', 'khanh', 'nha', 'trang', 'can', 'hue',
+    'hung', 'yen', 'thai', 'binh', 'khanh', 'nha', 'trang', 'can', 'hue',
     'toan', 'giang', 'vien', 'day', 'chuyen', 'de', 'khoa', 'hoc', 'ky', 'nang', 'quan',
-    'lanh', 'dao', 'nghi', 'tac', 'phi', 'thu', 'lao', 'lop', 'dao', 'tao', 'boi', 'duong',
-    'tap', 'huan', 'cdms', 'amsct', 'evn', 'vnpt', 'datc', 'pvn', 'bidv', 'viettel',
+    'lanh', 'dao', 'nghi', 'tac', 'phi', 'thu', 'lao', 'lop', 'tao', 'boi', 'duong',
+    'huan', 'luyen', 'on', 'thuc', 'hanh', 'tu', 'van',
+    'cdms', 'amsct', 'evn', 'vnpt', 'datc', 'pvn', 'bidv', 'viettel',
     'agribank', 'mobifone', 'mua', 'ban', 'no', 'thang', 'quy', 'dot', 'ngay', 'tai',
-    'so', 'ban', 'nganh', 'uy', 'nha', 'nuoc', 'bo', 'cuc', 'vu', 'vien', 'truong', 'dai',
-    'nha', 'may', 'nhiet', 'thuy', 'truyen', 'tai', 'mien', 'trung', 'tay', 'dong'
+    'so', 'nganh', 'uy', 'nuoc', 'bo', 'cuc', 'vu', 'truong', 'dai',
+    'may', 'nhiet', 'thuy', 'truyen', 'mien', 'tay', 'dong', 'don', 'vi'
   ]);
 
   const NON_PERSON_BIGRAMS = new Set([
@@ -260,17 +243,17 @@ window.AppUtils = (() => {
     'hai phong', 'quang ninh', 'thanh hoa', 'nghe an', 'ha tinh', 'phu tho', 'vinh phuc',
     'hung yen', 'thai binh', 'thai nguyen', 'khanh hoa', 'nha trang', 'can tho', 'long bien',
     'noi bai', 'ha dong', 'thanh toan', 'giang vien', 'giang day', 'chuyen de', 'khoa hoc',
+    'khoa dao', 'khoa huan', 'khoa boi', 'khoa on', 'khoa thuc', 'huan luyen', 'thuc hanh',
     'ky nang', 'quan ly', 'lanh dao', 'de nghi', 'cong tac', 'thu lao', 'dao tao', 'boi duong',
     'tap huan', 'mua ban', 'ban no', 'phat trien', 'tu van', 'nang cao', 'nhan su', 'tai chinh',
     'ke toan', 'kinh doanh', 'cham soc', 'khach hang', 'an toan', 'lao dong', 'ky thuat',
     'van hanh', 'truyen tai', 'nha may', 'nhiet dien', 'thuy dien', 'dien tu', 'thong tin',
     'vien thong', 'dau khi', 'xang dau', 'buu dien', 'van tai', 'xay dung', 'giao thong',
-    'thuong mai', 'dich vu', 'san xuat', 'dau tu', 'quy trinh', 'nghiep vu'
+    'thuong mai', 'dich vu', 'san xuat', 'dau tu', 'quy trinh', 'nghiep vu', 'don vi'
   ]);
 
   function isVietnameseCapitalWord(word) {
     if (!word || word.length < 2) return false;
-    // Bắt đầu bằng chữ cái in hoa (kể cả tiếng Việt có dấu), không phải viết tắt toàn chữ hoa (CDMS, EVN, TNHH)
     const first = word.charAt(0);
     const rest = word.slice(1);
     const isFirstUpper = first !== first.toLowerCase() && first === first.toUpperCase();
@@ -278,25 +261,30 @@ window.AppUtils = (() => {
     return isFirstUpper && isRestLower;
   }
 
-  function cleanLecturerCandidate(rawPhrase) {
+  function cleanLecturerCandidate(rawPhrase, allowUpToFive = false) {
+    const maxW = allowUpToFive ? 5 : 4;
     const words = String(rawPhrase || '').trim().split(/\s+/).filter(Boolean);
-    if (words.length < 2 || words.length > 5) return '';
+    if (words.length < 2 || words.length > 6) return '';
 
-    // Bỏ từ dẫn đầu nếu vô tình lọt vào cụm viết hoa (VD: "Thanh toán ... Cho Nguyễn Thành Trung")
-    const leadStop = new Set(['thanh', 'toan', 'chi', 'tra', 'cho', 'cua', 'giang', 'vien', 'thay', 'co', 'ong', 'ba', 'gv', 'ts', 'ths', 'pgs', 'gs', 'lop', 'khoa', 'tai', 'ngay', 'thang']);
+    const leadStop = new Set([
+      'thanh', 'toan', 'chi', 'tra', 'cho', 'cua', 'giang', 'vien', 'thay', 'co', 'ong', 'ba',
+      'gv', 'ts', 'ths', 'pgs', 'gs', 'lop', 'khoa', 'tai', 'ngay', 'thang', 'phi', 'thu', 'lao'
+    ]);
     while (words.length >= 2 && leadStop.has(normalizeText(words[0]))) {
       words.shift();
     }
-    if (words.length < 2 || words.length > 4) return '';
+    const tailStop = new Set(['tai', 'ngay', 'thang', 'nam', 'lop', 'khoa', 'chuyen', 'de', 'cong', 'ty', 'don', 'vi']);
+    while (words.length >= 2 && tailStop.has(normalizeText(words[words.length - 1]))) {
+      words.pop();
+    }
+    if (words.length < 2 || words.length > maxW) return '';
 
-    // Loại bỏ nếu chứa cụm địa danh / cơ quan / thuật ngữ hành chính
     const normWords = words.map((w) => normalizeText(w));
     for (let i = 0; i < normWords.length - 1; i++) {
       if (NON_PERSON_BIGRAMS.has(`${normWords[i]} ${normWords[i + 1]}`)) {
         return '';
       }
     }
-    // Nếu toàn bộ các từ đều nằm trong nhóm phi-nhân-danh
     if (normWords.every((w) => NON_PERSON_WORDS.has(w))) {
       return '';
     }
@@ -309,8 +297,8 @@ window.AppUtils = (() => {
 
     const found = [];
     const seenNorm = new Set();
-    const pushName = (cand) => {
-      const cleaned = cleanLecturerCandidate(cand);
+    const pushName = (cand, allow5 = false) => {
+      const cleaned = cleanLecturerCandidate(cand, allow5);
       if (!cleaned) return;
       const key = normalizeText(cleaned);
       if (!seenNorm.has(key)) {
@@ -319,9 +307,9 @@ window.AppUtils = (() => {
       }
     };
 
-    // 1. Tầng 1: Bắt tên ngay sau các tiền tố nhận diện giảng viên (GV, giảng viên, thầy, cô, TS., ThS., PGS.TS, GS.TS, ông, bà, cho)
+    // 1. Tầng 1 (Ngữ cảnh): Bắt cụm 2–5 từ viết hoa ngay sau giảng viên, GV, thầy, cô, ông, bà, PGS.TS, GS.TS, TS., ThS., cho...
     const capWord = '[A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ][a-zàáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]+';
-    const nameGroupRx = `(${capWord}(?:\\s+${capWord}){1,3})`;
+    const nameGroupRx = `(${capWord}(?:\\s+${capWord}){1,4})`;
     const cueRx = new RegExp(
       `(?:giảng\\s*viên|giang\\s*vien|\\bgv\\b|thầy|thay|cô|co|ông|ong|bà|ba|pgs\\.?\\s*ts\\.?|gs\\.?\\s*ts\\.?|ts\\.?|ths\\.?|chuyên\\s*gia|cho)\\s*[:\\-–]?\\s*${nameGroupRx}`,
       'gi'
@@ -329,17 +317,15 @@ window.AppUtils = (() => {
 
     let m;
     while ((m = cueRx.exec(raw)) !== null) {
-      if (m[1]) pushName(m[1]);
+      if (m[1]) pushName(m[1], true);
     }
 
-    // 2. Tầng 2: Quét tất cả cụm 2–4 từ Title Case viết hoa trong câu có chữ đầu là Họ Việt Nam
-    // Tách theo dấu câu / xuống dòng / gạch ngang / dấu ngoặc
+    // 2. Tầng 2 (Cụm tên riêng viết hoa): Quét cụm 2–4 từ viết hoa liên tiếp khớp ~120 họ Việt Nam, loại trừ cơ quan/địa danh/hành chính
     const segments = raw.split(/[,;\n()[\]–—/|&]+|\s+-\s+|\s+và\s+/i);
     for (const seg of segments) {
       const tokens = seg.trim().split(/\s+/).filter(Boolean);
       let i = 0;
       while (i < tokens.length) {
-        // Làm sạch dấu chấm/phẩy cuối từ nếu có
         const cleanTok = (t) => t.replace(/^[^A-Za-zÀ-ỹĐđ]+|[^A-Za-zÀ-ỹĐđ]+$/g, '');
         const run = [];
         let j = i;
@@ -353,12 +339,11 @@ window.AppUtils = (() => {
           }
         }
         if (run.length >= 2) {
-          // Kiểm tra nếu từ đầu (hoặc sau khi bỏ từ nối) thuộc danh sách Họ Việt Nam
-          const trimmed = cleanLecturerCandidate(run.join(' '));
+          const trimmed = cleanLecturerCandidate(run.join(' '), false);
           if (trimmed) {
             const firstWordNorm = normalizeText(trimmed.split(/\s+/)[0]);
             if (VN_SURNAMES.has(firstWordNorm)) {
-              pushName(trimmed);
+              pushName(trimmed, false);
             }
           }
           i = j;
@@ -369,6 +354,101 @@ window.AppUtils = (() => {
     }
 
     return found.join(', ');
+  }
+
+  // V3.4: Trích xuất chuẩn Nội dung giảng dạy (tên khóa học) — nằm sau "Khóa đào tạo / Khóa huấn luyện / Khóa học / Khóa bồi dưỡng / Tư vấn / Khóa ôn tập / Khóa thực hành..."
+  // và dừng trước "tại công ty / tại đơn vị / vào ngày / ngày..." — TUYỆT ĐỐI loại bỏ tên giảng viên!
+  function stripLecturerFromCourse(courseStr, fullReason) {
+    let out = String(courseStr || '').trim();
+    if (!out) return '';
+    // Bỏ phần tên giảng viên nếu xuất hiện trong chuỗi khóa học
+    const detectedLec = extractLecturerNameFromReason(fullReason || out);
+    if (detectedLec) {
+      detectedLec.split(',').map((s) => s.trim()).filter(Boolean).forEach((lec) => {
+        const escLec = lec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        out = out.replace(new RegExp(`(?:[\\(\\[\\-–,:]\\s*)?(?:giảng\\s*viên|giang\\s*vien|\\bgv\\b|thầy|thay|cô|co|ông|ong|bà|ba|pgs\\.?\\s*ts\\.?|gs\\.?\\s*ts\\.?|ts\\.?|ths\\.?|cho)?\\s*[:\\-–]?\\s*${escLec}\\s*[\\)\\]]?`, 'gi'), ' ');
+      });
+    }
+    // Bỏ cụm dẫn giảng viên còn sót ở cuối
+    out = out.replace(/\s*[-–,(]\s*(?:giảng\s*viên|gv|thầy|cô|ông|bà|pgs\.?\s*ts\.?|gs\.?\s*ts\.?|ts\.?|ths\.?)\s*[:\-–]?.*$/i, '');
+    // Dọn dấu ngoặc, gạch ngang, dấu câu thừa đầu/cuối
+    out = out.replace(/^[\s:–\-,"“”'«»()]+|[\s:–\-,"“”'«»().,;]+$/g, '').replace(/\s+/g, ' ').trim();
+    return out;
+  }
+
+  function extractCourseName(reasonText) {
+    const text = String(reasonText || '').trim();
+    if (!text) return '';
+
+    const cutBeforeBoundary = (s) => {
+      return String(s || '')
+        .replace(/\s+(?:tại\s+(?:công\s*ty|tổng\s*công\s*ty|tập\s*đoàn|đơn\s*vị|chi\s*nhánh|trung\s*tâm|ngân\s*hàng|nhà\s*máy|cơ\s*quan|sở|ban)|tại\b|ở\s+(?:công\s*ty|đơn\s*vị)|vào\s+ngày|từ\s+ngày|ngày\s+\d|đợt\s+\d|tháng\s+\d).*$/i, '')
+        .trim();
+    };
+
+    // 1. Ưu tiên khớp các cụm từ khóa học chuẩn theo yêu cầu
+    const courseTriggerRx = /(?:khóa\s*đào\s*tạo|khoa\s*dao\s*tao|khóa\s*huấn\s*luyện|khoa\s*huan\s*luyen|khóa\s*học|khoa\s*hoc|khóa\s*bồi\s*dưỡng|khoa\s*boi\s*duong|khóa\s*ôn\s*tập|khoa\s*on\s*tap|khóa\s*thực\s*hành|khoa\s*thuc\s*hanh|tư\s*vấn|tu\s*van|lớp\s*đào\s*tạo|lớp\s*tập\s*huấn|lớp\s*bồi\s*dưỡng|lớp\s*học|chương\s*trình\s*đào\s*tạo|chương\s*trình|chuyên\s*đề)\s*[:\-–]?\s*([^\n;]{3,220})/i;
+    const m1 = text.match(courseTriggerRx);
+    if (m1 && m1[1]) {
+      const cleaned = stripLecturerFromCourse(cutBeforeBoundary(m1[1]), text);
+      if (cleaned.length >= 3) return cleaned;
+    }
+
+    // 2. Nếu tên khóa đặt trong dấu ngoặc kép "..." hoặc “...”
+    const quoteMatch = text.match(/[“"«']([^”"»']{4,180})[”"»']/);
+    if (quoteMatch && quoteMatch[1]) {
+      const cleaned = stripLecturerFromCourse(cutBeforeBoundary(quoteMatch[1]), text);
+      if (cleaned.length >= 3) return cleaned;
+    }
+
+    // 3. Dự phòng: sau "giảng dạy / đi lớp / tổ chức lớp / phục vụ lớp / công tác lớp"
+    const m2 = text.match(/(?:giảng\s*dạy|đi\s*lớp|tổ\s*chức\s*lớp|phục\s*vụ\s*lớp|công\s*tác\s*lớp)\s*[:\-–]?\s*([^\n;]{3,180})/i);
+    if (m2 && m2[1]) {
+      const cleaned = stripLecturerFromCourse(cutBeforeBoundary(m2[1]), text);
+      if (cleaned.length >= 3) return cleaned;
+    }
+
+    // 4. Fallback an toàn: loại bỏ phần thanh toán/tên giảng viên/đơn vị để không bao giờ đưa tên giảng viên vào cột Nội dung giảng dạy
+    let fallback = cutBeforeBoundary(text)
+      .replace(/^(?:thanh\s*toán|đề\s*nghị\s*thanh\s*toán|chi\s*trả|thù\s*lao|giảng\s*viên\s*phí|chi\s*phí\s*đi\s*lớp|công\s*tác\s*phí)\s*/i, '');
+    fallback = stripLecturerFromCourse(fallback, text);
+    return fallback.length > 100 ? fallback.slice(0, 100).trim() + '...' : fallback;
+  }
+
+  // V3.4: Trích xuất tên đơn vị / công ty từ Lý do (sau "tại công ty / tại đơn vị / tại ...") để đối chiếu khớp giữa Tab 2 và Tab 3
+  function extractUnitFromReason(reasonText) {
+    const text = String(reasonText || '').trim();
+    if (!text) return '';
+    const m = text.match(/(?:tại\s+(?:đơn\s*vị\s*)?)((?:công\s*ty|tổng\s*công\s*ty|tập\s*đoàn|chi\s*nhánh|trung\s*tâm|ngân\s*hàng|nhà\s*máy|điện\s*lực|cơ\s*quan|bệnh\s*viện|trường|sở|ban)[^,;\n]{2,120})/i)
+      || text.match(/\btại\s+([^,;\n]{3,110})/i);
+    if (!m || !m[1]) return '';
+    return m[1]
+      .replace(/\s+(?:vào\s+ngày|từ\s+ngày|ngày\s+\d|tháng\s+\d|năm\s+\d|đợt\s+\d|[-–]\s*(?:gv|giảng\s*viên|thầy|cô)).*$/i, '')
+      .replace(/^[\s:–\-]+|[\s:–\-.,;]+$/g, '')
+      .trim();
+  }
+
+  // V3.4: Tính tổng cột Chi phí trong bảng chi tiết mục 3. Lý do
+  function getReasonTableCostColIndex(columns) {
+    if (!Array.isArray(columns)) return -1;
+    const idx = columns.findIndex((c) => {
+      const n = normalizeText(c);
+      return n.includes('chi phi') || n.includes('so tien') || n.includes('thanh tien') || n.includes('kinh phi');
+    });
+    return idx >= 0 ? idx : (columns.length >= 3 ? 2 : -1);
+  }
+
+  function computeReasonTableTotal(reasonTable) {
+    if (!reasonTable || !Array.isArray(reasonTable.rows) || reasonTable.rows.length === 0) return 0;
+    const costIdx = getReasonTableCostColIndex(reasonTable.columns || []);
+    if (costIdx < 0) return 0;
+    return reasonTable.rows.reduce((sum, r) => sum + parseNumberVN((r && r[costIdx]) || ''), 0);
+  }
+
+  function hasActiveReasonTable(form) {
+    const tbl = form && form.reasonTable;
+    if (!tbl || !Array.isArray(tbl.rows) || tbl.rows.length === 0) return false;
+    return tbl.rows.some((r) => Array.isArray(r) && r.some((cell, ci) => ci > 0 && String(cell || '').trim() !== ''));
   }
 
   const VN_PROVINCES = [
@@ -884,6 +964,10 @@ window.AppUtils = (() => {
     formatDateTimeVN,
     extractCourseName,
     extractLecturerNameFromReason,
+    extractUnitFromReason,
+    getReasonTableCostColIndex,
+    computeReasonTableTotal,
+    hasActiveReasonTable,
     evaluateLocationAgainstRules,
     computeAllowanceByLocation,
     resolveDestinationAllowance,

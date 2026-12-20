@@ -29,7 +29,87 @@ window.DocTemplates = (() => {
     return sigs[slotKey] || '';
   }
 
-  // V3.3: Ước lượng chiều cao thực tế (mm) của 1 biểu mẫu trên khổ giấy A4 (Times New Roman 12pt)
+  function isCenterAlignReasonCol(colIndex, costColIdx) {
+    return colIndex === 0 || colIndex === costColIdx;
+  }
+
+  function getReasonTableColumnWidths(columns, costColIdx) {
+    const count = columns.length;
+    if (count === 3) return [8, 68, 24];
+    if (count === 4) {
+      if (costColIdx === 2) return [7, 47, 22, 24];
+      return [7, 45, 24, 24];
+    }
+    const out = new Array(count).fill(0);
+    out[0] = 7;
+    if (costColIdx > 0 && costColIdx < count) out[costColIdx] = 19;
+    const remain = 100 - out.reduce((a, b) => a + b, 0);
+    const flexCount = out.filter((w) => w === 0).length;
+    const baseW = Math.floor(remain / Math.max(1, flexCount));
+    let assigned = 0;
+    for (let i = 0; i < count; i++) {
+      if (out[i] === 0) {
+        out[i] = baseW;
+        assigned += baseW;
+      }
+    }
+    // Dồn phần dư vào cột Nội dung (cột 1)
+    const leftover = remain - assigned;
+    if (count > 1) out[1] += leftover;
+    return out;
+  }
+
+  // V3.4: Dựng bảng chi tiết trong mục Lý do (cột TT & Chi phí canh giữa; cột Nội dung & các cột còn lại canh đều 2 bên; có dòng Tổng cộng ở cuối)
+  function renderReasonTableHtml(form) {
+    const U = window.AppUtils;
+    if (!U.hasActiveReasonTable(form)) return '';
+    const tbl = form.reasonTable;
+    const cols = tbl.columns || ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'];
+    const costIdx = U.getReasonTableCostColIndex(cols);
+    const widths = getReasonTableColumnWidths(cols, costIdx);
+    const totalNum = U.computeReasonTableTotal(tbl);
+    const totalStr = totalNum ? U.formatNumberVN(totalNum) : '0';
+
+    const activeRows = (tbl.rows || []).filter((r) =>
+      Array.isArray(r) && r.some((cell, ci) => ci > 0 && String(cell || '').trim() !== '')
+    );
+    if (activeRows.length === 0) return '';
+
+    let totalRowCells = '';
+    if (costIdx >= 1) {
+      totalRowCells += `<td colspan="${costIdx}" class="ta-center a4-bold">Tổng cộng</td>`;
+      totalRowCells += `<td class="ta-center a4-bold">${esc(totalStr)}</td>`;
+      for (let c = costIdx + 1; c < cols.length; c++) {
+        totalRowCells += `<td class="ta-justify"></td>`;
+      }
+    } else {
+      totalRowCells += `<td colspan="${cols.length}" class="ta-center a4-bold">Tổng cộng: ${esc(totalStr)}</td>`;
+    }
+
+    return `
+      <table class="a4-reason-table">
+        <thead>
+          <tr>
+            ${cols.map((h, ci) => `<th style="width:${widths[ci]}%;">${esc(h)}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${activeRows.map((row, ri) => `
+            <tr>
+              ${cols.map((_, ci) => {
+                const rawVal = ci === 0 ? String(ri + 1) : (row[ci] || '');
+                const val = ci === costIdx && rawVal ? U.formatNumberVN(rawVal) : rawVal;
+                const alignCls = isCenterAlignReasonCol(ci, costIdx) ? 'ta-center' : 'ta-justify';
+                return `<td class="${alignCls}">${esc(val).replace(/\n/g, '<br/>')}</td>`;
+              }).join('')}
+            </tr>
+          `).join('')}
+          <tr class="a4-reason-total-row">${totalRowCells}</tr>
+        </tbody>
+      </table>
+    `;
+  }
+
   function estimateWrappedLines(text, charsPerLine = 74) {
     const s = String(text || '').trim();
     if (!s) return 1;
@@ -38,22 +118,24 @@ window.DocTemplates = (() => {
     }, 0);
   }
 
+  // V3.4: Ước lượng chiều cao thực tế (mm) của 1 biểu mẫu trên khổ A4 (tính cả Bảng chi tiết mục Lý do!)
   function estimateFormHeightMm(tabId, form) {
     if (!form) return 90;
+    const U = window.AppUtils;
     const LINE_MM = 6.2;
     let h = 21; // Đầu trang đơn vị + tiêu đề phiếu
 
     const currency = form.currency || 'VNĐ';
-    const amountNum = window.AppUtils.formatNumberVN(form.amount);
-    const amountWords = window.AppUtils.numberToVietnameseWords(form.amount, currency);
+    const amountNum = U.formatNumberVN(form.amount);
+    const amountWords = U.numberToVietnameseWords(form.amount, currency);
 
     if (tabId === 'tab3') {
       h += estimateWrappedLines(`Họ và tên người nhận: ${form.fullName || ''}`, 76) * LINE_MM + 1.5;
       h += estimateWrappedLines(`Chức danh: ${form.position || 'Chuyên viên đào tạo'}`, 76) * LINE_MM + 1.5;
       h += estimateWrappedLines(`Nơi đến: ${form.destination || ''}`, 76) * LINE_MM + 1.5;
       h += estimateWrappedLines(`Lý do đi công tác: ${form.reason || ''}`, 74) * LINE_MM + 1.8;
-      h += 1 * LINE_MM + 1.5; // Thời gian
-      h += 1 * LINE_MM + 1.5; // Số tiền (bằng số)
+      h += 1 * LINE_MM + 1.5;
+      h += 1 * LINE_MM + 1.5;
       h += estimateWrappedLines(`Bằng chữ: ${amountWords}`, 74) * LINE_MM + 1.5;
     } else if (tabId === 'tab4') {
       h += estimateWrappedLines(`Họ và tên: ${form.fullName || ''}`, 76) * LINE_MM + 1.5;
@@ -66,20 +148,35 @@ window.DocTemplates = (() => {
       h += estimateWrappedLines(`Số tiền (Bằng số): ${amountNum} ${currency}   Bằng chữ: ${amountWords}`, 74) * LINE_MM + 1.5;
     }
 
+    // Cộng thêm chiều cao của Bảng chi tiết (nếu có) để tự tách trang khi vượt nửa tờ A4!
+    if (tabId !== 'tab3' && U.hasActiveReasonTable(form)) {
+      const tbl = form.reasonTable;
+      const cols = tbl.columns || ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'];
+      const costIdx = U.getReasonTableCostColIndex(cols);
+      const widths = getReasonTableColumnWidths(cols, costIdx);
+      const activeRows = (tbl.rows || []).filter((r) =>
+        Array.isArray(r) && r.some((cell, ci) => ci > 0 && String(cell || '').trim() !== '')
+      );
+      h += 16; // Khoảng đệm + hàng tiêu đề + hàng Tổng cộng
+      activeRows.forEach((row) => {
+        let maxLines = 1;
+        cols.forEach((_, ci) => {
+          const charsCap = Math.max(8, Math.round(widths[ci] * 0.72));
+          const ln = estimateWrappedLines(row[ci] || '', charsCap);
+          if (ln > maxLines) maxLines = ln;
+        });
+        h += Math.max(7.2, maxLines * 5.6 + 2.4);
+      });
+    }
+
     h += 8.5; // Dòng ngày tháng năm
     h += 6.5; // Dòng chức danh ký
-    h += 23.5; // Vùng ký 88px (~23.3mm)
-    if (form.showSignerNames) h += 7.0; // Dòng tên người ký
+    h += 23.5; // Vùng ký 88px
+    if (form.showSignerNames) h += 7.0;
 
     return Math.round(h * 10) / 10;
   }
 
-  // V3.3: Gom nhóm biểu mẫu thành từng trang A4 (dùng chung cho Xem trước, PDF, Word và Excel):
-  // - Chế độ 'one': mỗi biểu mẫu 1 trang riêng, không kẻ chia đôi.
-  // - Chế độ 'two':
-  //   + Nếu trang có 2 biểu mẫu VÀ cả 2 đều <= MAX_HALF_PAGE_MM -> ghép 2 mẫu chia đôi 50/50 + vẽ đường kẻ chia đôi ở giữa A4.
-  //   + Nếu biểu mẫu 1 (hoặc biểu mẫu 2) quá dài > MAX_HALF_PAGE_MM -> tự động tách thành mỗi biểu mẫu 1 trang riêng (autoSplit = true, không kẻ chia đôi).
-  //   + Nếu chỉ có 1 biểu mẫu trên trang -> không vẽ đường kẻ chia đôi.
   function buildFormPageGroups(tabId, formsList = [], layoutMode = 'two') {
     const groups = [];
     if (!Array.isArray(formsList) || formsList.length === 0) return groups;
@@ -110,7 +207,6 @@ window.DocTemplates = (() => {
           });
           i += 2;
         } else {
-          // Trường hợp biểu mẫu quá dài -> tách mỗi biểu mẫu 1 trang riêng (không vẽ đường kẻ chia đôi)
           groups.push({
             forms: [f1],
             indices: [i],
@@ -121,7 +217,6 @@ window.DocTemplates = (() => {
           i += 1;
         }
       } else {
-        // Chỉ còn 1 biểu mẫu duy nhất trên trang -> KHÔNG vẽ đường kẻ chia đôi
         groups.push({
           forms: [f1],
           indices: [i],
@@ -178,6 +273,7 @@ window.DocTemplates = (() => {
     const amountWords = window.AppUtils.numberToVietnameseWords(form.amount, currency);
     const directorTitle = form.directorRole || 'Giám đốc';
     const showNames = !!form.showSignerNames;
+    const tableHtml = renderReasonTableHtml(form);
 
     return `
       <div class="a4-form-unit">
@@ -193,6 +289,7 @@ window.DocTemplates = (() => {
           <div class="a4-row">Họ và tên: <span class="a4-val">${esc(form.fullName || '')}</span></div>
           <div class="a4-row">Chức vụ: <span class="a4-val">${esc(form.position || 'Chuyên viên đào tạo')}</span></div>
           <div class="a4-row">Lý do thanh toán: <span class="a4-val">${esc(form.reason || '')}</span></div>
+          ${tableHtml}
           <div class="a4-row">Số tiền (Bằng số): <span class="a4-val a4-bold">${esc(amountNum ? `${amountNum} ${currency}` : '')}</span> &nbsp;&nbsp;Bằng chữ: <span class="a4-val">${esc(amountWords)}</span></div>
         </div>
         <div class="a4-date-line">${formatDateLine(form, false)}</div>
@@ -288,6 +385,7 @@ window.DocTemplates = (() => {
     const currency = form.currency || 'VNĐ';
     const amountWords = window.AppUtils.numberToVietnameseWords(form.amount, currency);
     const showNames = !!form.showSignerNames;
+    const tableHtml = renderReasonTableHtml(form);
 
     return `
       <div class="a4-form-unit">
@@ -302,6 +400,7 @@ window.DocTemplates = (() => {
         <div class="a4-body">
           <div class="a4-row">Họ và tên: <span class="a4-val">${esc(form.fullName || '')}</span></div>
           <div class="a4-row">Lý do tạm ứng: <span class="a4-val">${esc(form.reason || '')}</span></div>
+          ${tableHtml}
           <div class="a4-row">Số tiền (bằng số): <span class="a4-val a4-bold">${esc(amountNum ? `${amountNum} ${currency}` : '')}</span> &nbsp;&nbsp;Bằng chữ: <span class="a4-val">${esc(amountWords)}</span></div>
         </div>
         <div class="a4-date-line">${formatDateLine(form, false)}</div>
@@ -404,7 +503,6 @@ window.DocTemplates = (() => {
     const groups = buildFormPageGroups(tabId, formsList, layoutMode);
     const pages = groups.map((g) => {
       if (g.mode === 'two' && g.forms.length === 2) {
-        // Chia đôi chuẩn 50/50 tờ A4 + đường kẻ chia đôi nét đứt nằm chính giữa tờ giấy
         return `
           <div class="a4-page mode-two has-two-forms">
             <div class="a4-slot slot-half slot-first" data-preview-form-idx="${g.indices[0]}">
@@ -417,7 +515,6 @@ window.DocTemplates = (() => {
           </div>
         `;
       }
-      // 1 biểu mẫu trên trang (do chọn 1 mẫu/trang, chỉ có 1 mẫu, hoặc tự tách do biểu mẫu quá dài) -> KHÔNG vẽ đường kẻ chia đôi
       return `
         <div class="a4-page mode-one ${g.autoSplit ? 'is-auto-split' : ''}">
           <div class="a4-slot slot-full" data-preview-form-idx="${g.indices[0]}">
@@ -474,6 +571,8 @@ window.DocTemplates = (() => {
     getUnitLines,
     getUnitShortName,
     resolveSlotSignature,
+    getReasonTableColumnWidths,
+    renderReasonTableHtml,
     estimateFormHeightMm,
     buildFormPageGroups,
     hasAutoSplitPages,

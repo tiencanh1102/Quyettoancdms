@@ -44,6 +44,9 @@
     schedYear: new Date().getFullYear(),
     schedRows: [],
     schedEditingHistoryId: null,
+    schedAllowDateRange: true,
+    modalCloseTimer: null,
+    activeModalBeforeClose: null,
     schedCollapsed: {},
     deviceInfo: { deviceName: 'Trình duyệt Web', ip: '', summary: 'Đang xác định...' },
     sessionTimer: null,
@@ -85,25 +88,393 @@
     }, duration);
   }
 
-  function showConfirmDelete(message, onConfirm) {
+  // ==================== V3.4: HIỆU ỨNG VO GIẤY NÉM VÀO THÙNG RÁC (2 GIÂY — KHỚP VIDEO ĐÍNH KÈM) ====================
+  function playDeleteTrashAnimation(itemLabel = 'Dữ liệu đã chọn', itemSub = '') {
+    return new Promise((resolve) => {
+      const root = document.getElementById('deleteFxRoot') || document.getElementById('uploadFxRoot');
+      if (!root) return resolve();
+
+      const shortLabel = String(itemLabel || 'Tệp / Dữ liệu').slice(0, 44);
+      const shortSub = String(itemSub || 'Đang dọn dẹp khỏi hệ thống...').slice(0, 72);
+
+      root.innerHTML = `
+        <div class="delete-fx-backdrop" id="deleteFxBackdrop">
+          <div class="delete-fx-card">
+            <canvas id="deleteFxCanvas" class="delete-fx-canvas" width="400" height="200"></canvas>
+            <div id="deleteFxStatus" class="delete-fx-status">Đang xoá...</div>
+            <div class="delete-fx-sub">${U.escapeHtml(shortLabel)}${shortSub ? ` • ${U.escapeHtml(shortSub)}` : ''}</div>
+          </div>
+        </div>
+      `;
+
+      const canvas = root.querySelector('#deleteFxCanvas');
+      const statusEl = root.querySelector('#deleteFxStatus');
+      const backdropEl = root.querySelector('#deleteFxBackdrop');
+      const ctx = canvas.getContext('2d');
+      const DPR = Math.min(2, window.devicePixelRatio || 1.5);
+      const W = 400;
+      const H = 200;
+      canvas.width = Math.round(W * DPR);
+      canvas.height = Math.round(H * DPR);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+      const isDark = document.body.classList.contains('dark-mode');
+      const DURATION = 2000; // Đúng 2 giây theo yêu cầu!
+      const startTime = performance.now();
+
+      const docX = 96;
+      const docY = 104;
+      const binX = 304;
+      const binY = 132;
+      const binTopW = 54;
+      const binBotW = 42;
+      const binH = 62;
+
+      function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+      function easeInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+      function easeOutBack(t) {
+        const c1 = 1.70158, c3 = c1 + 1;
+        return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+      }
+
+      function drawRoundedRect(c, x, y, w, h, r) {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.arcTo(x + w, y, x + w, y + h, r);
+        c.arcTo(x + w, y + h, x, y + h, r);
+        c.arcTo(x, y + h, x, y, r);
+        c.arcTo(x, y, x + w, y, r);
+        c.closePath();
+      }
+
+      // Vẽ cục giấy vo tròn có nếp gấp & đổ bóng chân thực
+      function drawCrumpledPaperBall(x, y, radius, rot, morphRatio) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+
+        // Nếp nhăn đa giác bất quy tắc của giấy vo
+        const pts = 11;
+        ctx.beginPath();
+        for (let i = 0; i <= pts; i++) {
+          const ang = (i / pts) * Math.PI * 2;
+          const jitter = 1 + 0.14 * Math.sin(i * 3.1 + 0.7) * morphRatio + 0.08 * Math.cos(i * 5.2);
+          const rx = Math.cos(ang) * radius * jitter;
+          const ry = Math.sin(ang) * radius * jitter;
+          if (i === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        }
+        ctx.closePath();
+
+        const grad = ctx.createRadialGradient(-radius * 0.3, -radius * 0.3, radius * 0.1, 0, 0, radius * 1.15);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.58, '#e2e8f0');
+        grad.addColorStop(1, '#94a3b8');
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.42)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Các đường gấp giấy bên trong
+        ctx.strokeStyle = 'rgba(71, 85, 105, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(-radius * 0.55, -radius * 0.25);
+        ctx.lineTo(radius * 0.05, -radius * 0.02);
+        ctx.lineTo(radius * 0.48, -radius * 0.38);
+        ctx.moveTo(radius * 0.05, -radius * 0.02);
+        ctx.lineTo(-radius * 0.12, radius * 0.52);
+        ctx.moveTo(-radius * 0.45, radius * 0.28);
+        ctx.lineTo(radius * 0.38, radius * 0.22);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // Vẽ tờ tài liệu đang co nhăn dần thành cục giấy
+      function drawMorphingDocument(crumpleP) {
+        const w = 68 * (1 - 0.58 * crumpleP);
+        const h = 88 * (1 - 0.68 * crumpleP);
+
+        // Bóng đổ dưới giấy
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(docX, docY + h / 2 + 12, Math.max(16, w * 0.48), 6, 0, 0, Math.PI * 2);
+        ctx.fillStyle = isDark ? 'rgba(0,0,0,0.38)' : 'rgba(15, 23, 42, 0.11)';
+        ctx.fill();
+        ctx.restore();
+
+        if (crumpleP < 0.55) {
+          const p = crumpleP / 0.55;
+          ctx.save();
+          ctx.translate(docX, docY);
+          ctx.rotate(-0.08 * p);
+          const squeezeX = 1 - 0.18 * p;
+          const squeezeY = 1 - 0.22 * p;
+          ctx.scale(squeezeX, squeezeY);
+
+          drawRoundedRect(ctx, -34, -44, 68, 88, 7 + 16 * p);
+          const g = ctx.createLinearGradient(-34, -44, 34, 44);
+          g.addColorStop(0, '#ffffff');
+          g.addColorStop(1, p > 0.2 ? '#e2e8f0' : '#f8fafc');
+          ctx.fillStyle = g;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          // Các dòng chữ nhỏ trên trang tài liệu
+          ctx.globalAlpha = Math.max(0, 1 - p * 1.4);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(-23, -30, 26, 4.2);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(-23, -20, 44, 2.8);
+          ctx.fillRect(-23, -12, 38, 2.8);
+          ctx.fillRect(-23, -4, 46, 2.8);
+          ctx.fillRect(-23, 6, 30, 2.8);
+          ctx.fillRect(-23, 14, 42, 2.8);
+          ctx.fillRect(-23, 22, 34, 2.8);
+          ctx.globalAlpha = 1;
+          ctx.restore();
+        } else {
+          const mp = (crumpleP - 0.55) / 0.45;
+          const r = 27 - 8 * mp;
+          drawCrumpledPaperBall(docX, docY, r, mp * 0.8, 0.5 + 0.5 * mp);
+        }
+      }
+
+      // Vẽ thùng rác trụ xám đen 3D + nắp tròn bật mở giống hệt video
+      function drawTrashBinBackAndLid(lidOpen, bounceScaleY, bounceScaleX) {
+        ctx.save();
+        ctx.translate(binX, binY + binH / 2);
+        ctx.scale(bounceScaleX, bounceScaleY);
+        ctx.translate(0, -binH / 2);
+
+        // Bóng dưới chân thùng rác
+        ctx.beginPath();
+        ctx.ellipse(0, binH / 2 + 5, 28, 6.5, 0, 0, Math.PI * 2);
+        ctx.fillStyle = isDark ? 'rgba(0,0,0,0.48)' : 'rgba(15, 23, 42, 0.16)';
+        ctx.fill();
+
+        // Miệng đen bên trong thùng (hiện rõ khi nắp bật mở)
+        ctx.beginPath();
+        ctx.ellipse(0, -binH / 2, binTopW / 2, 7.5, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#090d16';
+        ctx.fill();
+
+        // Nắp tròn bật mở lật ngược lên trên (như frame 00:00 & 00:03 trong video!)
+        if (lidOpen > 0.02) {
+          const liftY = -binH / 2 - 4 - lidOpen * 27;
+          const lidRy = Math.max(6.5, 24 * lidOpen);
+          const lidRx = 26;
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(0, liftY, lidRx, lidRy, 0, 0, Math.PI * 2);
+          const lidGrad = ctx.createRadialGradient(-6, liftY - 6, 3, 0, liftY, lidRx + 4);
+          lidGrad.addColorStop(0, '#475569');
+          lidGrad.addColorStop(0.55, '#1e293b');
+          lidGrad.addColorStop(1, '#0f172a');
+          ctx.fillStyle = lidGrad;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      function drawTrashBinFront(lidOpen, bounceScaleY, bounceScaleX) {
+        ctx.save();
+        ctx.translate(binX, binY + binH / 2);
+        ctx.scale(bounceScaleX, bounceScaleY);
+        ctx.translate(0, -binH / 2);
+
+        // Thân thùng rác hình nón cụt 3D màu than chì
+        ctx.beginPath();
+        ctx.moveTo(-binTopW / 2, -binH / 2);
+        ctx.lineTo(binTopW / 2, -binH / 2);
+        ctx.lineTo(binBotW / 2, binH / 2 - 3);
+        ctx.quadraticCurveTo(0, binH / 2 + 5, -binBotW / 2, binH / 2 - 3);
+        ctx.closePath();
+
+        const bodyGrad = ctx.createLinearGradient(-binTopW / 2, 0, binTopW / 2, 0);
+        bodyGrad.addColorStop(0, '#334155');
+        bodyGrad.addColorStop(0.28, '#1e293b');
+        bodyGrad.addColorStop(0.72, '#111827');
+        bodyGrad.addColorStop(1, '#263244');
+        ctx.fillStyle = bodyGrad;
+        ctx.fill();
+
+        // Viền miệng thùng rác phía trước (che cục giấy khi rơi vào trong!)
+        ctx.beginPath();
+        ctx.ellipse(0, -binH / 2, binTopW / 2, 7.2, 0, 0, Math.PI);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Nắp đóng kín khi lidOpen ~ 0
+        if (lidOpen <= 0.08) {
+          ctx.beginPath();
+          ctx.ellipse(0, -binH / 2 - 1, binTopW / 2 + 2, 7.5, 0, 0, Math.PI * 2);
+          const closedGrad = ctx.createLinearGradient(-binTopW / 2, 0, binTopW / 2, 0);
+          closedGrad.addColorStop(0, '#475569');
+          closedGrad.addColorStop(0.5, '#1e293b');
+          closedGrad.addColorStop(1, '#334155');
+          ctx.fillStyle = closedGrad;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function frame(now) {
+        const elapsed = now - startTime;
+        const t = Math.min(1, elapsed / DURATION);
+        ctx.clearRect(0, 0, W, H);
+
+        // Tính trạng thái nắp thùng rác mở / đóng & độ nhún thùng rác
+        let lidOpen = 0;
+        if (t >= 0.40 && t < 0.56) {
+          lidOpen = easeOutBack((t - 0.40) / 0.16);
+          lidOpen = Math.min(1.06, Math.max(0, lidOpen));
+        } else if (t >= 0.56 && t < 0.80) {
+          lidOpen = 1;
+        } else if (t >= 0.80 && t < 0.92) {
+          lidOpen = 1 - easeInOutQuad((t - 0.80) / 0.12);
+        } else {
+          lidOpen = 0;
+        }
+
+        let bounceY = 1, bounceX = 1;
+        if (t >= 0.72 && t < 0.88) {
+          const bp = (t - 0.72) / 0.16;
+          const wave = Math.sin(bp * Math.PI * 2) * (1 - bp) * 0.11;
+          bounceY = 1 - wave;
+          bounceX = 1 + wave * 0.8;
+        }
+
+        // Vẽ nút Delete đỏ nhỏ ở giữa giống bố cục trong video
+        ctx.save();
+        drawRoundedRect(ctx, 168, 92, 64, 24, 12);
+        ctx.fillStyle = t >= 0.82 ? 'rgba(16, 185, 129, 0.18)' : 'rgba(239, 68, 68, 0.18)';
+        ctx.fill();
+        ctx.font = '700 11px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillStyle = t >= 0.82 ? '#059669' : '#dc2626';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(t >= 0.82 ? '✓ Đã xoá' : '🗑 Xoá', 200, 104.5);
+        ctx.restore();
+
+        // Lớp sau của thùng rác + nắp mở
+        drawTrashBinBackAndLid(lidOpen, bounceY, bounceX);
+
+        // Giai đoạn 1 (0 -> 0.34): Vo tròn tài liệu thành cục giấy
+        if (t < 0.34) {
+          const cp = easeInOutQuad(t / 0.34);
+          drawMorphingDocument(cp);
+          statusEl.textContent = 'Đang thu gọn dữ liệu...';
+        }
+        // Giai đoạn 2 (0.34 -> 0.74): Ném cục giấy theo đường vòng cung parabol vào thùng rác
+        else if (t < 0.74) {
+          const fp = (t - 0.34) / 0.40;
+          const easedF = easeInOutQuad(fp);
+          const x = docX + (binX - docX) * easedF;
+          const arcPeak = 84;
+          const yBase = docY + ((binY - binH / 2 - 4) - docY) * easedF;
+          const y = yBase - Math.sin(fp * Math.PI) * arcPeak;
+          const radius = 19 * (1 - 0.2 * fp);
+
+          // Bóng di chuyển dưới mặt đất
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(x, 166, Math.max(8, 17 * (1 - Math.sin(fp * Math.PI) * 0.45)), 4.5, 0, 0, Math.PI * 2);
+          ctx.fillStyle = isDark ? 'rgba(0,0,0,0.32)' : 'rgba(15, 23, 42, 0.09)';
+          ctx.fill();
+          ctx.restore();
+
+          drawCrumpledPaperBall(x, y, radius, 0.8 + fp * Math.PI * 2.4, 1);
+          statusEl.textContent = 'Đang chuyển vào thùng rác...';
+        }
+        // Giai đoạn 3 (0.74 -> 0.82): Cục giấy rơi tụt vào bên trong miệng thùng rác (bị thân thùng che phía trước!)
+        else if (t < 0.82) {
+          const dp = easeOutCubic((t - 0.74) / 0.08);
+          const y = (binY - binH / 2 - 4) + dp * 26;
+          drawCrumpledPaperBall(binX, y, 15 * (1 - 0.25 * dp), 3.2 + dp * 0.8, 1);
+        }
+
+        // Lớp trước của thùng rác (che cục giấy rơi vào trong + đóng nắp kín!)
+        drawTrashBinFront(lidOpen, bounceY, bounceX);
+
+        if (t >= 0.86) {
+          statusEl.textContent = '✓ Đã xoá thành công!';
+          statusEl.classList.add('done');
+        }
+
+        if (t < 1) {
+          requestAnimationFrame(frame);
+        } else {
+          if (backdropEl) backdropEl.classList.add('is-closing');
+          setTimeout(() => {
+            root.innerHTML = '';
+            resolve();
+          }, 190);
+        }
+      }
+
+      requestAnimationFrame(frame);
+    });
+  }
+
+  function showConfirmDelete(message, onConfirm, deleteLabel = 'Dữ liệu đã chọn') {
     openModal({
-      title: 'Xác nhận xoá dữ liệu',
+      title: '🗑 Xác nhận xoá dữ liệu',
       size: 'modal-sm',
       bodyHtml: `<p style="margin:0;font-size:14.5px;line-height:1.5;">${U.escapeHtml(message || 'Bạn có chắc chắn muốn xoá dữ liệu này không? Thao tác này không thể hoàn tác.')}</p>`,
       footerHtml: `
         <button type="button" class="btn btn-glass" data-close-modal>Huỷ thao tác</button>
-        <button type="button" class="btn btn-danger" id="confirmDeleteOkBtn">Xác nhận</button>
+        <button type="button" class="btn btn-danger" id="confirmDeleteOkBtn">🗑 Xác nhận xoá</button>
       `,
       onMount: (root) => {
         root.querySelector('#confirmDeleteOkBtn').onclick = async () => {
-          closeModal();
+          closeModalImmediate();
+          await playDeleteTrashAnimation(deleteLabel, message);
           await onConfirm();
         };
       }
     });
   }
 
-  function openModal({ title, bodyHtml, footerHtml = '', headerExtraHtml = '', customHeaderHtml = '', size = '', bodyClass = '', backdropClass = '', onMount }) {
+  function closeModalImmediate() {
+    if (state.modalCloseTimer) {
+      clearTimeout(state.modalCloseTimer);
+      state.modalCloseTimer = null;
+    }
+    if (typeof state.activeModalBeforeClose === 'function') {
+      const fn = state.activeModalBeforeClose;
+      state.activeModalBeforeClose = null;
+      try { fn(); } catch (_) {}
+    }
+    const root = document.getElementById('modalRoot');
+    if (root) root.innerHTML = '';
+  }
+
+  // ==================== V3.4: HIỆU ỨNG MỞ & ĐÓNG POPUP MƯỢT ĐẸP NHƯ iOS TOÀN WEB ====================
+  function openModal({ title, bodyHtml, footerHtml = '', headerExtraHtml = '', customHeaderHtml = '', size = '', bodyClass = '', backdropClass = '', onMount, onBeforeClose }) {
+    if (state.modalCloseTimer) {
+      clearTimeout(state.modalCloseTimer);
+      state.modalCloseTimer = null;
+    }
+    if (typeof state.activeModalBeforeClose === 'function') {
+      const prevFn = state.activeModalBeforeClose;
+      state.activeModalBeforeClose = null;
+      try { prevFn(); } catch (_) {}
+    }
+    state.activeModalBeforeClose = typeof onBeforeClose === 'function' ? onBeforeClose : null;
+
     const root = document.getElementById('modalRoot');
     const headerBlock = customHeaderHtml
       ? `<div class="modal-header">${customHeaderHtml}</div>`
@@ -131,9 +502,31 @@
     if (typeof onMount === 'function') onMount(backdrop);
   }
 
-  function closeModal() {
+  function closeModal(onClosed = null) {
     const root = document.getElementById('modalRoot');
-    if (root) root.innerHTML = '';
+    if (!root) {
+      if (typeof onClosed === 'function') onClosed();
+      return;
+    }
+    if (typeof state.activeModalBeforeClose === 'function') {
+      const fn = state.activeModalBeforeClose;
+      state.activeModalBeforeClose = null;
+      try { fn(); } catch (_) {}
+    }
+    const backdrop = root.querySelector('#activeModalBackdrop');
+    if (!backdrop) {
+      root.innerHTML = '';
+      if (typeof onClosed === 'function') onClosed();
+      return;
+    }
+    if (backdrop.classList.contains('is-closing')) return;
+    backdrop.classList.add('is-closing');
+    if (state.modalCloseTimer) clearTimeout(state.modalCloseTimer);
+    state.modalCloseTimer = setTimeout(() => {
+      state.modalCloseTimer = null;
+      root.innerHTML = '';
+      if (typeof onClosed === 'function') onClosed();
+    }, 220);
   }
 
   function isCurrentUserAdmin() {
@@ -200,6 +593,7 @@
       detectedAllowanceNote: '',
       detectedAllowanceMatched: true,
       reason: '',
+      reasonTable: { columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'], rows: [], autoFillAmount: true },
       courseName: '',
       lecturerName: '',
       lecturerManual: false,
@@ -1023,6 +1417,7 @@
             btn.onclick = async (e) => {
               e.stopPropagation();
               const val = btn.dataset.delVal;
+              await playDeleteTrashAnimation(val, 'Xoá khỏi danh sách lưu chọn');
               await onDelete(val);
               const idx = items.indexOf(val);
               if (idx >= 0) items.splice(idx, 1);
@@ -1789,6 +2184,310 @@
     });
   }
 
+  // ==================== V3.4: TẠO BẢNG CHI TIẾT TRONG MỤC 3. LÝ DO (TAB 1, TAB 2, TAB 4) ====================
+  function ensureFormReasonTable(form) {
+    if (!form.reasonTable || !Array.isArray(form.reasonTable.columns) || form.reasonTable.columns.length < 3) {
+      form.reasonTable = {
+        columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'],
+        rows: [],
+        autoFillAmount: true
+      };
+    }
+    if (!Array.isArray(form.reasonTable.rows)) form.reasonTable.rows = [];
+    if (form.reasonTable.autoFillAmount === undefined) form.reasonTable.autoFillAmount = true;
+    return form.reasonTable;
+  }
+
+  function syncReasonTableAmountToForm(tabId, form) {
+    const tbl = ensureFormReasonTable(form);
+    if (!tbl.autoFillAmount) return;
+    if (!U.hasActiveReasonTable(form)) return;
+    const total = U.computeReasonTableTotal(tbl);
+    if (total > 0) {
+      form.amount = String(total);
+      const amtInp = document.getElementById('f_amount');
+      if (amtInp) amtInp.value = U.formatNumberVN(form.amount);
+      const wordsEl = document.getElementById('f_amountWords');
+      if (wordsEl) wordsEl.textContent = U.numberToVietnameseWords(form.amount, form.currency) || '';
+    }
+  }
+
+  function renderReasonTableSummaryHtml(form) {
+    if (!U.hasActiveReasonTable(form)) return '';
+    const tbl = form.reasonTable;
+    const activeRows = (tbl.rows || []).filter((r) =>
+      Array.isArray(r) && r.some((cell, ci) => ci > 0 && String(cell || '').trim() !== '')
+    );
+    const total = U.computeReasonTableTotal(tbl);
+    return `
+      <div class="reason-table-summary">
+        <div>
+          📊 <strong>Bảng chi tiết đính kèm:</strong> ${activeRows.length} dòng • Tổng cộng: <strong style="color:var(--primary);">${U.formatNumberVN(total)} ${U.escapeHtml(form.currency || 'VNĐ')}</strong>
+        </div>
+        <div style="display:inline-flex;gap:5px;">
+          <button type="button" class="btn btn-xs btn-primary" id="editReasonTableQuickBtn">✏️ Sửa bảng</button>
+          <button type="button" class="btn btn-xs btn-danger" id="clearReasonTableQuickBtn" title="Xoá bảng khỏi phiếu">🗑 Xoá bảng</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function openReasonTableModal(tabId) {
+    const ed = ensureEditor(tabId);
+    const form = ed.forms[ed.activeFormIdx] || ed.forms[0];
+    const tbl = ensureFormReasonTable(form);
+    if (tbl.rows.length === 0) {
+      tbl.rows.push(tbl.columns.map(() => ''));
+    }
+
+    let autoSaveIntervalId = null;
+
+    const persistReasonTableDraft = (isManual = false) => {
+      syncReasonTableAmountToForm(tabId, form);
+      DB.set(`draft_reason_tbl_${tabId}`, { formId: form.id, reasonTable: tbl, updatedAt: Date.now() }).catch(() => {});
+      refreshLiveA4Preview(tabId);
+      const sumHost = document.getElementById('reasonTableSummaryHost');
+      if (sumHost) {
+        sumHost.innerHTML = renderReasonTableSummaryHtml(form);
+        bindReasonTableSummaryEvents(tabId, form);
+      }
+      const badgeEl = document.getElementById('reasonTblAutoSaveBadge');
+      if (badgeEl) {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        badgeEl.textContent = `${isManual ? '✔ Đã lưu bảng' : '✓ Tự lưu'} lúc ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      }
+    };
+
+    function renderTableEditorInner() {
+      const cols = tbl.columns;
+      const costIdx = U.getReasonTableCostColIndex(cols);
+      const total = U.computeReasonTableTotal(tbl);
+      const totalStr = U.formatNumberVN(total) || '0';
+
+      let footerCells = '';
+      if (costIdx >= 1) {
+        footerCells += `<td colspan="${costIdx}" class="ta-center">Tổng cộng</td>`;
+        footerCells += `<td class="ta-center" id="reasonTblTotalCell">${U.escapeHtml(totalStr)}</td>`;
+        for (let c = costIdx + 1; c < cols.length; c++) {
+          footerCells += `<td></td>`;
+        }
+        footerCells += `<td></td>`;
+      } else {
+        footerCells += `<td colspan="${cols.length + 1}" class="ta-center" id="reasonTblTotalCell">Tổng cộng: ${U.escapeHtml(totalStr)}</td>`;
+      }
+
+      return `
+        <div class="reason-tbl-toolbar">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+            <button type="button" class="btn btn-xs btn-primary" id="rtAddRowBtn">+ Thêm hàng</button>
+            <button type="button" class="btn btn-xs btn-glass" id="rtAddColBtn">+ Thêm cột</button>
+            <button type="button" class="btn btn-xs btn-glass" id="rtDelColBtn">- Xoá cột cuối</button>
+          </div>
+          <span class="reason-tbl-autosave-pill" id="reasonTblAutoSaveBadge">💾 Tự động lưu mỗi 10 giây</span>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding:7px 11px;border-radius:12px;background:rgba(37,99,235,0.06);border:1px solid var(--input-border);">
+          <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;cursor:pointer;">
+            <span class="ios-switch" style="width:40px;height:22px;">
+              <input type="checkbox" id="rtAutoFillCb" ${tbl.autoFillAmount ? 'checked' : ''} />
+              <span class="ios-slider"></span>
+            </span>
+            <span>Tự điền Tổng cộng vào mục 4. Số tiền (Bằng số)</span>
+          </label>
+          <span class="field-hint">Cột TT &amp; Chi phí canh giữa • Nội dung &amp; cột khác canh đều 2 bên</span>
+        </div>
+
+        <div class="sched-table-wrap">
+          <table class="sched-edit-table" style="min-width:640px;">
+            <thead>
+              <tr>
+                ${cols.map((colTitle, ci) => `
+                  <th style="${ci === 0 ? 'width:54px;' : (ci === costIdx ? 'width:150px;' : '')}">
+                    <input class="sched-cell-input center" style="font-weight:800;" data-rt-head="${ci}" value="${U.escapeHtml(colTitle)}" title="Bấm để sửa tiêu đề cột" />
+                  </th>
+                `).join('')}
+                <th style="width:52px;">Xoá</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${tbl.rows.map((row, ri) => `
+                <tr>
+                  ${cols.map((_, ci) => {
+                    const isCenter = (ci === 0 || ci === costIdx);
+                    const rawVal = ci === 0 ? String(ri + 1) : (row[ci] || '');
+                    const displayVal = ci === costIdx && rawVal ? U.formatNumberVN(rawVal) : rawVal;
+                    if (ci === 0) {
+                      return `<td class="ta-center"><strong>${ri + 1}</strong></td>`;
+                    }
+                    if (ci === costIdx) {
+                      return `<td><input class="sched-cell-input center" inputmode="numeric" style="font-weight:700;" data-rt-r="${ri}" data-rt-c="${ci}" placeholder="0" value="${U.escapeHtml(displayVal)}" /></td>`;
+                    }
+                    return `<td><textarea class="reason-tbl-textarea ${isCenter ? 'align-center' : 'align-justify'}" rows="2" data-rt-r="${ri}" data-rt-c="${ci}" placeholder="Nhập nội dung...">${U.escapeHtml(displayVal)}</textarea></td>`;
+                  }).join('')}
+                  <td class="ta-center">
+                    <button type="button" class="btn btn-xs btn-danger" data-rt-del-row="${ri}" title="Xoá hàng này">✕</button>
+                  </td>
+                </tr>
+              `).join('')}
+              <tr class="reason-tbl-footer-row">${footerCells}</tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    openModal({
+      title: `📊 Tạo / Chỉnh sửa bảng chi tiết (${tabId === 'tab4' ? 'Lý do tạm ứng' : 'Lý do thanh toán'})`,
+      size: 'modal-lg',
+      bodyHtml: `<div id="reasonTblModalWrap">${renderTableEditorInner()}</div>`,
+      footerHtml: `
+        <button type="button" class="btn btn-sm btn-danger" id="rtClearAllBtn">🗑 Xoá bảng</button>
+        <button type="button" class="btn btn-sm btn-glass" data-close-modal>Đóng</button>
+        <button type="button" class="btn btn-sm btn-primary" id="rtSaveBtn">💾 Lưu bảng</button>
+      `,
+      onBeforeClose: () => {
+        if (autoSaveIntervalId) {
+          clearInterval(autoSaveIntervalId);
+          autoSaveIntervalId = null;
+        }
+        // Tự động lưu ngay cả khi thoát mà quên bấm nút Lưu bảng!
+        persistReasonTableDraft(false);
+        renderFormTabWorkspace(tabId);
+      },
+      onMount: (root) => {
+        // Tự động lưu mỗi 10 giây/lần khi đang mở bảng
+        autoSaveIntervalId = setInterval(() => {
+          persistReasonTableDraft(false);
+        }, 10000);
+
+        const wrap = root.querySelector('#reasonTblModalWrap');
+
+        function updateTotalLive() {
+          const tot = U.computeReasonTableTotal(tbl);
+          const totCell = wrap.querySelector('#reasonTblTotalCell');
+          const costIdx = U.getReasonTableCostColIndex(tbl.columns);
+          if (totCell) {
+            totCell.textContent = costIdx >= 1
+              ? (U.formatNumberVN(tot) || '0')
+              : `Tổng cộng: ${U.formatNumberVN(tot) || '0'}`;
+          }
+          if (tbl.autoFillAmount && tot > 0) {
+            form.amount = String(tot);
+          }
+        }
+
+        function bindInner() {
+          const afCb = wrap.querySelector('#rtAutoFillCb');
+          if (afCb) {
+            afCb.onchange = () => {
+              tbl.autoFillAmount = afCb.checked;
+              persistReasonTableDraft(false);
+            };
+          }
+
+          wrap.querySelectorAll('[data-rt-head]').forEach((inp) => {
+            inp.oninput = () => {
+              tbl.columns[Number(inp.dataset.rtHead)] = inp.value;
+              updateTotalLive();
+            };
+          });
+
+          const costIdx = U.getReasonTableCostColIndex(tbl.columns);
+          wrap.querySelectorAll('[data-rt-r]').forEach((el) => {
+            el.oninput = () => {
+              const ri = Number(el.dataset.rtR);
+              const ci = Number(el.dataset.rtC);
+              if (!tbl.rows[ri]) tbl.rows[ri] = tbl.columns.map(() => '');
+              if (ci === costIdx) {
+                const digits = el.value.replace(/[^\d]/g, '');
+                tbl.rows[ri][ci] = digits;
+                el.value = U.formatNumberVN(digits);
+              } else {
+                tbl.rows[ri][ci] = el.value;
+              }
+              updateTotalLive();
+            };
+          });
+
+          wrap.querySelector('#rtAddRowBtn').onclick = () => {
+            tbl.rows.push(tbl.columns.map(() => ''));
+            wrap.innerHTML = renderTableEditorInner();
+            bindInner();
+            persistReasonTableDraft(false);
+          };
+
+          wrap.querySelector('#rtAddColBtn').onclick = () => {
+            const name = prompt('Nhập tên tiêu đề cột mới:', 'Cột mới');
+            if (!name || !name.trim()) return;
+            tbl.columns.push(name.trim());
+            tbl.rows.forEach((r) => r.push(''));
+            wrap.innerHTML = renderTableEditorInner();
+            bindInner();
+            persistReasonTableDraft(false);
+          };
+
+          wrap.querySelector('#rtDelColBtn').onclick = async () => {
+            if (tbl.columns.length <= 3) return showToast('Cần giữ tối thiểu 3 cột (TT, Nội dung, Chi phí)!', 'error');
+            const removedCol = tbl.columns[tbl.columns.length - 1];
+            await playDeleteTrashAnimation(`Cột "${removedCol}"`, 'Xoá cột cuối khỏi bảng chi tiết');
+            tbl.columns.pop();
+            tbl.rows.forEach((r) => r.pop());
+            wrap.innerHTML = renderTableEditorInner();
+            bindInner();
+            persistReasonTableDraft(false);
+          };
+
+          wrap.querySelectorAll('[data-rt-del-row]').forEach((btn) => {
+            btn.onclick = async () => {
+              const ri = Number(btn.dataset.rtDelRow);
+              const rowLabel = (tbl.rows[ri] && tbl.rows[ri][1]) || `Hàng ${ri + 1}`;
+              await playDeleteTrashAnimation(rowLabel, 'Xoá hàng khỏi bảng chi tiết');
+              tbl.rows.splice(ri, 1);
+              if (tbl.rows.length === 0) tbl.rows.push(tbl.columns.map(() => ''));
+              wrap.innerHTML = renderTableEditorInner();
+              bindInner();
+              persistReasonTableDraft(false);
+            };
+          });
+        }
+
+        bindInner();
+
+        root.querySelector('#rtSaveBtn').onclick = () => {
+          persistReasonTableDraft(true);
+          showToast('Đã lưu bảng chi tiết & cập nhật biểu mẫu A4!', 'success', 2200);
+          closeModal();
+        };
+
+        root.querySelector('#rtClearAllBtn').onclick = async () => {
+          closeModalImmediate();
+          await playDeleteTrashAnimation('Bảng chi tiết lý do', 'Gỡ toàn bộ bảng khỏi biểu mẫu');
+          form.reasonTable = { columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'], rows: [], autoFillAmount: true };
+          renderFormTabWorkspace(tabId);
+          showToast('Đã xoá bảng khỏi biểu mẫu', 'success');
+        };
+      }
+    });
+  }
+
+  function bindReasonTableSummaryEvents(tabId, form) {
+    const host = document.getElementById('reasonTableSummaryHost');
+    if (!host) return;
+    const editBtn = host.querySelector('#editReasonTableQuickBtn');
+    if (editBtn) editBtn.onclick = () => openReasonTableModal(tabId);
+    const clrBtn = host.querySelector('#clearReasonTableQuickBtn');
+    if (clrBtn) {
+      clrBtn.onclick = () => {
+        showConfirmDelete('Bạn có chắc muốn xoá bảng chi tiết này khỏi biểu mẫu?', async () => {
+          form.reasonTable = { columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'], rows: [], autoFillAmount: true };
+          renderFormTabWorkspace(tabId);
+          showToast('Đã xoá bảng chi tiết', 'success');
+        }, 'Bảng chi tiết lý do');
+      };
+    }
+  }
+
   // ==================== V3.3: TAB 2 LECTURER AUTO-DETECT BAR & PRESET HELPERS ====================
   function getEffectiveTab2LecturerName(form) {
     if (!form) return '';
@@ -2108,7 +2807,7 @@
               <div id="destAllowanceBannerHost">${renderDestAllowanceBannerHtml(form)}</div>
             </div>` : ''}
 
-            <!-- Lý do (icon danh sách popup cho Tab 3, ĐÃ XOÁ dòng "Tên khóa (Tab 5)" khỏi giao diện) -->
+            <!-- Lý do (icon danh sách popup cho Tab 3; nút Tạo bảng chi tiết cho Tab 1, Tab 2, Tab 4) -->
             <div class="field-group">
               <label class="field-label">
                 <span>${tabId === 'tab3' ? '5. ' : '3. '}${reasonLabel}</span>
@@ -2116,9 +2815,13 @@
                   <span style="display:inline-flex;gap:5px;align-items:center;">
                     <button type="button" class="list-pick-btn" style="width:32px;height:32px;" id="openReasonListBtn" title="Chọn từ danh sách lý do đi công tác đã lưu">${LIST_ICON_SVG}<span id="reasonListCountBadge" class="list-count-badge ${(state.presets.reasons || []).length ? '' : 'hidden'}">${(state.presets.reasons || []).length}</span></button>
                     <button type="button" class="btn btn-xs btn-glass" id="saveReasonBtn">💾 Lưu lý do</button>
-                  </span>` : ''}
+                  </span>` : `
+                  <button type="button" class="btn btn-xs btn-primary" id="openReasonTableBtn" title="Tạo bảng chi tiết (TT, Nội dung, Chi phí, Ghi chú + Tổng cộng)">
+                    📊 ${U.hasActiveReasonTable(form) ? 'Sửa bảng' : 'Tạo bảng'}
+                  </button>`}
               </label>
               <textarea class="textarea-ctl" id="f_reason" placeholder="Nhập ${reasonLabel.toLowerCase()}...">${U.escapeHtml(form.reason || '')}</textarea>
+              ${tabId !== 'tab3' ? `<div id="reasonTableSummaryHost">${renderReasonTableSummaryHtml(form)}</div>` : ''}
               ${tabId === 'tab2' ? `<div id="tab2LecturerDetectHost">${renderTab2LecturerDetectBarHtml(form)}</div>` : ''}
             </div>
 
@@ -2423,9 +3126,10 @@
       };
     });
     document.querySelectorAll('[data-del-form-idx]').forEach((el) => {
-      el.onclick = (e) => {
+      el.onclick = async (e) => {
         e.stopPropagation();
         const idx = Number(el.dataset.delFormIdx);
+        await playDeleteTrashAnimation(`Biểu mẫu ${idx + 1}`, 'Xoá biểu mẫu khỏi danh sách đang soạn');
         ed.forms.splice(idx, 1);
         ed.activeFormIdx = Math.max(0, Math.min(ed.activeFormIdx, ed.forms.length - 1));
         renderFormTabWorkspace(tabId, { scrollPreviewToActive: true });
@@ -2530,6 +3234,9 @@
     }
 
     if (tabId === 'tab2') bindTab2LecturerDetectEvents(tabId, form);
+    const rtBtn = document.getElementById('openReasonTableBtn');
+    if (rtBtn) rtBtn.onclick = () => openReasonTableModal(tabId);
+    if (tabId !== 'tab3') bindReasonTableSummaryEvents(tabId, form);
 
     // 4. Destination (Tab 3) + List Picker Popup + Smart 2-layer address lookup
     const destInp = document.getElementById('f_destination');
@@ -3208,16 +3915,21 @@
             wrap.innerHTML = renderTableHtml();
             bindInner();
           };
-          wrap.querySelector('#lecDelColBtn').onclick = () => {
+          wrap.querySelector('#lecDelColBtn').onclick = async () => {
             if (tbl.columns.length <= 5) return showToast('Không thể xoá 5 cột mặc định', 'error');
+            const colName = tbl.columns[tbl.columns.length - 1];
+            await playDeleteTrashAnimation(`Cột "${colName}"`, 'Xoá cột khỏi bảng Giảng viên phí');
             tbl.columns.pop();
             tbl.rows.forEach((r) => r.pop());
             wrap.innerHTML = renderTableHtml();
             bindInner();
           };
           wrap.querySelectorAll('[data-lec-del]').forEach((btn) => {
-            btn.onclick = () => {
-              tbl.rows.splice(Number(btn.dataset.lecDel), 1);
+            btn.onclick = async () => {
+              const ri = Number(btn.dataset.lecDel);
+              const lecLabel = (tbl.rows[ri] && tbl.rows[ri][1]) || `Hàng ${ri + 1}`;
+              await playDeleteTrashAnimation(lecLabel, 'Xoá khỏi bảng Giảng viên phí');
+              tbl.rows.splice(ri, 1);
               wrap.innerHTML = renderTableHtml();
               bindInner();
             };
@@ -3268,7 +3980,7 @@
     if (!forceExtract && existingDraft && Array.isArray(existingDraft.rows)) {
       state.schedRows = JSON.parse(JSON.stringify(existingDraft.rows));
     } else {
-      state.schedRows = SCHED.buildRowsFromRecords(getUserVisibleRecords(), month, year, state.allowanceRules);
+      state.schedRows = SCHED.buildRowsFromRecords(getUserVisibleRecords(), month, year, state.allowanceRules, { allowDateRange: state.schedAllowDateRange });
     }
   }
 
@@ -3336,7 +4048,7 @@
     const archivedKeys = new Set(getUserVisibleSchedules().filter((s) => s.isHistory).map((s) => s.monthKey));
     const check = SCHED.shouldAutoArchiveNow(archivedKeys);
     if (check) {
-      const rows = SCHED.buildRowsFromRecords(getUserVisibleRecords(), check.month, check.year, state.allowanceRules);
+      const rows = SCHED.buildRowsFromRecords(getUserVisibleRecords(), check.month, check.year, state.allowanceRules, { allowDateRange: state.schedAllowDateRange });
       if (rows.length > 0) {
         await archiveScheduleToHistory(check.month, check.year, rows, true);
       }
@@ -3371,6 +4083,12 @@
             <button type="button" class="btn btn-sm btn-glass" id="reExtractSchedBtn">🔄 Trích xuất từ Tab 1–3</button>
             <button type="button" class="btn btn-sm btn-primary" id="addSchedRowBtn">+ Thêm dòng</button>
           </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding:7px 11px;border-radius:11px;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.28);font-size:12px;">
+          <span>📌 Chỉ trích xuất các lớp <strong>có Giấy đề nghị Giảng viên phí (Tab 2)</strong> — tự ghép theo Tên khóa + Đơn vị + Tên giảng viên + Ngày.</span>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-weight:700;cursor:pointer;">
+            <input type="checkbox" id="schedAllowRangeCb" ${state.schedAllowDateRange ? 'checked' : ''} /> Ghép ngày GV phí trong khoảng Từ ngày – Đến ngày công tác
+          </label>
         </div>
 
         ${state.schedEditingHistoryId ? `
@@ -3484,11 +4202,20 @@
       state.schedYear = Number(e.target.value) || new Date().getFullYear();
       renderTab5Workspace();
     };
+    const rangeCb = document.getElementById('schedAllowRangeCb');
+    if (rangeCb) {
+      rangeCb.onchange = async () => {
+        state.schedAllowDateRange = rangeCb.checked;
+        loadOrBuildScheduleDraft(state.schedMonth, state.schedYear, true);
+        await saveScheduleDraft();
+        renderTab5Workspace();
+      };
+    }
     document.getElementById('reExtractSchedBtn').onclick = async () => {
       loadOrBuildScheduleDraft(state.schedMonth, state.schedYear, true);
       await saveScheduleDraft();
       renderTab5Workspace();
-      showToast(`Đã trích xuất ${state.schedRows.length} dòng từ Tab 1–3!`, 'success');
+      showToast(`Đã trích xuất ${state.schedRows.length} dòng (đã lọc theo hồ sơ Giảng viên phí)!`, 'success');
     };
     document.getElementById('addSchedRowBtn').onclick = async () => {
       const today = U.getTodayParts();
@@ -4734,7 +5461,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.3.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.4.0').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

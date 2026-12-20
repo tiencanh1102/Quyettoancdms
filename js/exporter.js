@@ -40,58 +40,110 @@ window.DocExporter = (() => {
     };
   }
 
-  // ==================== 1. EXPORT PDF (.pdf) ====================
-  async function exportFormsToPdf(tabId, formsList, layoutMode, signatureDataUrl, attachments, singleHalf, fileNameBase) {
-    if (!window.html2pdf) {
-      throw new Error('Thư viện xuất PDF chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng.');
+  function waitImagesLoaded(container) {
+    const imgs = Array.from(container.querySelectorAll('img'));
+    return Promise.all(imgs.map((img) => {
+      if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+      return new Promise((res) => {
+        img.onload = res;
+        img.onerror = res;
+        setTimeout(res, 2500);
+      });
+    }));
+  }
+
+  // ==================== 1. EXPORT PDF (.pdf) — V3.4 CHỤP TRỰC TIẾP TỪNG TRANG A4 TẠI (0,0) KHÔNG BAO GIỜ BỊ TRẮNG ====================
+  async function renderPagesHtmlToPdf(html, fileNameBase, orientation = 'portrait') {
+    const jsPDFCtor = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+    const h2c = window.html2canvas;
+
+    // Tạo lớp phủ chờ ở trên cùng và vùng dựng A4 thực tế nằm ngay tọa độ (0,0) phía sau lớp phủ (KHÔNG left:-99999px!)
+    const overlay = document.createElement('div');
+    overlay.className = 'pdf-progress-overlay';
+    overlay.innerHTML = `<div class="pdf-progress-card"><div class="pdf-spinner"></div><div id="pdfProgLabel">Đang tạo file PDF chuẩn A4...</div></div>`;
+
+    const holder = document.createElement('div');
+    holder.className = `pdf-export-mount-live ${orientation === 'landscape' ? 'landscape-mount' : ''}`;
+    holder.innerHTML = html;
+
+    document.body.appendChild(holder);
+    document.body.appendChild(overlay);
+
+    try {
+      await waitImagesLoaded(holder);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+      const pages = Array.from(holder.querySelectorAll('.a4-page'));
+      const filename = safeFilename(fileNameBase, 'pdf');
+
+      if (h2c && jsPDFCtor && pages.length > 0) {
+        const pageW = orientation === 'landscape' ? 297 : 210;
+        const pageH = orientation === 'landscape' ? 210 : 297;
+        const pdf = new jsPDFCtor({ orientation, unit: 'mm', format: 'a4', compress: true });
+        const lbl = overlay.querySelector('#pdfProgLabel');
+
+        for (let i = 0; i < pages.length; i++) {
+          if (lbl) lbl.textContent = `Đang xuất PDF trang ${i + 1}/${pages.length}...`;
+          const pgEl = pages[i];
+          const canvas = await h2c(pgEl, {
+            scale: 2,
+            useCORS: true,
+            allowTaint: true,
+            logging: false,
+            backgroundColor: '#ffffff',
+            scrollX: 0,
+            scrollY: 0,
+            windowWidth: Math.max(pgEl.scrollWidth, pgEl.offsetWidth, 820),
+            windowHeight: Math.max(pgEl.scrollHeight, pgEl.offsetHeight, 1140)
+          });
+
+          const imgData = canvas.toDataURL('image/jpeg', 0.96);
+          if (i > 0) pdf.addPage('a4', orientation);
+
+          // Fit canvas tỉ lệ chuẩn vào tờ A4 (tránh bị cắt mép nếu 1 trang quá cao)
+          const canvasRatio = canvas.height / (canvas.width || 1);
+          let drawW = pageW;
+          let drawH = drawW * canvasRatio;
+          if (drawH > pageH) {
+            drawH = pageH;
+            drawW = drawH / canvasRatio;
+          }
+          const offsetX = Math.max(0, (pageW - drawW) / 2);
+          pdf.addImage(imgData, 'JPEG', offsetX, 0, drawW, drawH, undefined, 'FAST');
+        }
+        pdf.save(filename);
+      } else if (window.html2pdf) {
+        const opt = {
+          margin: 0,
+          filename,
+          image: { type: 'jpeg', quality: 0.96 },
+          html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 },
+          jsPDF: { unit: 'mm', format: 'a4', orientation },
+          pagebreak: { mode: ['css', 'legacy'] }
+        };
+        await window.html2pdf().set(opt).from(holder).save();
+      } else {
+        throw new Error('Thư viện xuất PDF chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng.');
+      }
+    } finally {
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      if (holder.parentNode) holder.parentNode.removeChild(holder);
     }
+  }
+
+  async function exportFormsToPdf(tabId, formsList, layoutMode, signatureDataUrl, attachments, singleHalf, fileNameBase) {
     const html = window.DocTemplates.renderDocumentPagesHtml(
       tabId, formsList, layoutMode, signatureDataUrl, attachments, singleHalf, false
     );
-    const holder = document.createElement('div');
-    holder.className = 'pdf-export-mount';
-    holder.innerHTML = html;
-    document.body.appendChild(holder);
-
-    try {
-      const opt = {
-        margin: 0,
-        filename: safeFilename(fileNameBase, 'pdf'),
-        image: { type: 'jpeg', quality: 0.96 },
-        html2canvas: { scale: 2.2, useCORS: true, logging: false, backgroundColor: '#ffffff' },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        pagebreak: { mode: ['css', 'legacy'] }
-      };
-      await window.html2pdf().set(opt).from(holder).save();
-    } finally {
-      document.body.removeChild(holder);
-    }
+    await renderPagesHtmlToPdf(html, fileNameBase, 'portrait');
   }
 
   async function exportScheduleToPdf(month, year, rows, fileNameBase) {
-    if (!window.html2pdf) throw new Error('Thư viện xuất PDF chưa sẵn sàng.');
     const html = window.DocTemplates.renderWorkScheduleHtml(month, year, rows);
-    const holder = document.createElement('div');
-    holder.className = 'pdf-export-mount landscape-mount';
-    holder.innerHTML = html;
-    document.body.appendChild(holder);
-
-    try {
-      const opt = {
-        margin: 0,
-        filename: safeFilename(fileNameBase, 'pdf'),
-        image: { type: 'jpeg', quality: 0.96 },
-        html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff' },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
-        pagebreak: { mode: ['css', 'legacy'] }
-      };
-      await window.html2pdf().set(opt).from(holder).save();
-    } finally {
-      document.body.removeChild(holder);
-    }
+    await renderPagesHtmlToPdf(html, fileNameBase, 'landscape');
   }
 
-  // ==================== 2. EXPORT WORD (.docx) ====================
+  // ==================== 2. EXPORT WORD (.docx) — V3.4: 2 BIỂU MẪU + ĐƯỜNG KẺ CHIA ĐÔI GỌN TRONG ĐÚNG 1 TRANG A4 ====================
   async function exportFormsToDocx(tabId, formsList, layoutMode, signatureDataUrl, attachments, singleHalf, fileNameBase) {
     if (!window.docx) {
       throw new Error('Thư viện xuất Word (.docx) chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng.');
@@ -101,6 +153,7 @@ window.DocExporter = (() => {
       WidthType, AlignmentType, BorderStyle, ImageRun, PageBreak, VerticalAlign, HeightRule
     } = window.docx;
 
+    const U = window.AppUtils;
     const FONT = 'Times New Roman';
     const SIZE = 24;
     const NO_BORDERS = {
@@ -118,18 +171,123 @@ window.DocExporter = (() => {
 
     async function prepareSigRun(dataUrl) {
       if (!dataUrl) return null;
-      const bytes = window.AppUtils.dataUrlToUint8Array(dataUrl);
+      const bytes = U.dataUrlToUint8Array(dataUrl);
       const dims = await getImageDimensions(dataUrl);
-      const fit = fitBox(dims.w, dims.h, 128, 66);
+      const fit = fitBox(dims.w, dims.h, 122, 62);
       return new ImageRun({ data: bytes, transformation: fit });
+    }
+
+    function buildReasonDetailDocxTable(form) {
+      if (tabId === 'tab3' || !U.hasActiveReasonTable(form)) return null;
+      const tbl = form.reasonTable;
+      const cols = tbl.columns || ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'];
+      const costIdx = U.getReasonTableCostColIndex(cols);
+      const widths = window.DocTemplates.getReasonTableColumnWidths(cols, costIdx);
+      const activeRows = (tbl.rows || []).filter((r) =>
+        Array.isArray(r) && r.some((cell, ci) => ci > 0 && String(cell || '').trim() !== '')
+      );
+      if (activeRows.length === 0) return null;
+
+      const totalStr = U.formatNumberVN(U.computeReasonTableTotal(tbl)) || '0';
+      const rows = [];
+
+      // Header row
+      rows.push(new TableRow({
+        tableHeader: true,
+        children: cols.map((h, ci) => new TableCell({
+          width: { size: widths[ci], type: WidthType.PERCENTAGE },
+          borders: THIN_BORDERS,
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { top: 45, bottom: 45, left: 70, right: 70 },
+          children: [new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 15, after: 15 },
+            children: [new TextRun({ text: String(h || ''), bold: true, font: FONT, size: 22 })]
+          })]
+        }))
+      }));
+
+      // Data rows: TT & Chi phí centered; Nội dung & all other columns justified (BOTH)
+      activeRows.forEach((row, ri) => {
+        rows.push(new TableRow({
+          children: cols.map((_, ci) => {
+            const rawVal = ci === 0 ? String(ri + 1) : (row[ci] || '');
+            const val = ci === costIdx && rawVal ? U.formatNumberVN(rawVal) : rawVal;
+            const align = (ci === 0 || ci === costIdx) ? AlignmentType.CENTER : AlignmentType.BOTH;
+            const lines = String(val || '').split(/\r?\n/);
+            return new TableCell({
+              width: { size: widths[ci], type: WidthType.PERCENTAGE },
+              borders: THIN_BORDERS,
+              verticalAlign: VerticalAlign.CENTER,
+              margins: { top: 35, bottom: 35, left: 70, right: 70 },
+              children: lines.map((ln) => new Paragraph({
+                alignment: align,
+                spacing: { before: 15, after: 15 },
+                children: [new TextRun({ text: ln, font: FONT, size: 22 })]
+              }))
+            });
+          })
+        }));
+      });
+
+      // Footer Tổng cộng row
+      const footCells = [];
+      if (costIdx >= 1) {
+        const spanPct = widths.slice(0, costIdx).reduce((a, b) => a + b, 0);
+        footCells.push(new TableCell({
+          columnSpan: costIdx,
+          width: { size: spanPct, type: WidthType.PERCENTAGE },
+          borders: THIN_BORDERS,
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { top: 40, bottom: 40, left: 70, right: 70 },
+          children: [new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [new TextRun({ text: 'Tổng cộng', bold: true, font: FONT, size: 22 })]
+          })]
+        }));
+        footCells.push(new TableCell({
+          width: { size: widths[costIdx], type: WidthType.PERCENTAGE },
+          borders: THIN_BORDERS,
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { top: 40, bottom: 40, left: 70, right: 70 },
+          children: [new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [new TextRun({ text: totalStr, bold: true, font: FONT, size: 22 })]
+          })]
+        }));
+        for (let c = costIdx + 1; c < cols.length; c++) {
+          footCells.push(new TableCell({
+            width: { size: widths[c], type: WidthType.PERCENTAGE },
+            borders: THIN_BORDERS,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [new Paragraph({ children: [new TextRun({ text: '', font: FONT, size: 22 })] })]
+          }));
+        }
+      } else {
+        footCells.push(new TableCell({
+          columnSpan: cols.length,
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          borders: THIN_BORDERS,
+          children: [new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [new TextRun({ text: `Tổng cộng: ${totalStr}`, bold: true, font: FONT, size: 22 })]
+          })]
+        }));
+      }
+      rows.push(new TableRow({ children: footCells }));
+
+      return new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        rows
+      });
     }
 
     async function buildFormBlocks(form) {
       const blocks = [];
       const unitLines = window.DocTemplates.getUnitLines(form);
-      const amountNum = window.AppUtils.formatNumberVN(form.amount);
+      const amountNum = U.formatNumberVN(form.amount);
       const currency = form.currency || 'VNĐ';
-      const amountWords = window.AppUtils.numberToVietnameseWords(form.amount, currency);
+      const amountWords = U.numberToVietnameseWords(form.amount, currency);
       const directorTitle = form.directorRole || 'Giám đốc';
 
       let titleLines = ['GIẤY ĐỀ XUẤT THANH TOÁN'];
@@ -147,7 +305,7 @@ window.DocExporter = (() => {
                 borders: NO_BORDERS,
                 children: unitLines.map((line) => new Paragraph({
                   alignment: AlignmentType.CENTER,
-                  spacing: { after: 20 },
+                  spacing: { after: 15 },
                   children: [new TextRun({ text: line.toUpperCase(), bold: true, font: FONT, size: 20 })]
                 }))
               }),
@@ -157,7 +315,7 @@ window.DocExporter = (() => {
                 verticalAlign: VerticalAlign.CENTER,
                 children: titleLines.map((tLine) => new Paragraph({
                   alignment: AlignmentType.CENTER,
-                  spacing: { after: 30 },
+                  spacing: { after: 20 },
                   children: [new TextRun({ text: tLine, bold: true, font: FONT, size: 28 })]
                 }))
               })
@@ -167,13 +325,15 @@ window.DocExporter = (() => {
       }));
 
       const makeLine = (label, value, extraRuns = []) => new Paragraph({
-        spacing: { before: 80, after: 40 },
+        spacing: { before: 55, after: 30 },
         children: [
           new TextRun({ text: label, font: FONT, size: SIZE }),
           new TextRun({ text: value || '', font: FONT, size: SIZE }),
           ...extraRuns
         ]
       });
+
+      const reasonTblDocx = buildReasonDetailDocxTable(form);
 
       if (tabId === 'tab3') {
         const timeText = form.tripMode === 'single'
@@ -185,14 +345,14 @@ window.DocExporter = (() => {
         blocks.push(makeLine('Lý do đi công tác: ', form.reason));
         blocks.push(makeLine('Thời gian: ', timeText));
         blocks.push(new Paragraph({
-          spacing: { before: 80, after: 40 },
+          spacing: { before: 55, after: 30 },
           children: [
             new TextRun({ text: 'Số tiền (bằng số): ', font: FONT, size: SIZE }),
             new TextRun({ text: amountNum ? `${amountNum} ${currency}` : '', bold: true, font: FONT, size: SIZE })
           ]
         }));
         blocks.push(new Paragraph({
-          spacing: { before: 60, after: 40 },
+          spacing: { before: 45, after: 30 },
           children: [
             new TextRun({ text: 'Bằng chữ: ', font: FONT, size: SIZE }),
             new TextRun({ text: amountWords, font: FONT, size: SIZE })
@@ -201,8 +361,9 @@ window.DocExporter = (() => {
       } else if (tabId === 'tab4') {
         blocks.push(makeLine('Họ và tên: ', form.fullName));
         blocks.push(makeLine('Lý do tạm ứng: ', form.reason));
+        if (reasonTblDocx) blocks.push(reasonTblDocx);
         blocks.push(new Paragraph({
-          spacing: { before: 80, after: 40 },
+          spacing: { before: 65, after: 30 },
           children: [
             new TextRun({ text: 'Số tiền (bằng số): ', font: FONT, size: SIZE }),
             new TextRun({ text: amountNum ? `${amountNum} ${currency}` : '', bold: true, font: FONT, size: SIZE }),
@@ -214,8 +375,9 @@ window.DocExporter = (() => {
         blocks.push(makeLine('Họ và tên: ', form.fullName));
         blocks.push(makeLine('Chức vụ: ', form.position || 'Chuyên viên đào tạo'));
         blocks.push(makeLine('Lý do thanh toán: ', form.reason));
+        if (reasonTblDocx) blocks.push(reasonTblDocx);
         blocks.push(new Paragraph({
-          spacing: { before: 80, after: 40 },
+          spacing: { before: 65, after: 30 },
           children: [
             new TextRun({ text: 'Số tiền (Bằng số): ', font: FONT, size: SIZE }),
             new TextRun({ text: amountNum ? `${amountNum} ${currency}` : '', bold: true, font: FONT, size: SIZE }),
@@ -230,7 +392,7 @@ window.DocExporter = (() => {
         : `Ngày ${form.dateDay || '......'} tháng ${form.dateMonth || '......'} năm ${form.dateYear || '20......'}`;
       blocks.push(new Paragraph({
         alignment: AlignmentType.RIGHT,
-        spacing: { before: 100, after: 80 },
+        spacing: { before: 70, after: 55 },
         children: [new TextRun({ text: dateStr, italics: true, font: FONT, size: SIZE })]
       }));
 
@@ -258,8 +420,8 @@ window.DocExporter = (() => {
           verticalAlign: VerticalAlign.CENTER,
           children: [
             run
-              ? new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 40, after: 40 }, children: [run] })
-              : new Paragraph({ spacing: { before: 560, after: 340 }, children: [new TextRun({ text: ' ', font: FONT, size: SIZE })] })
+              ? new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 20, after: 20 }, children: [run] })
+              : new Paragraph({ spacing: { before: 460, after: 260 }, children: [new TextRun({ text: ' ', font: FONT, size: SIZE })] })
           ]
         }));
       }
@@ -302,7 +464,9 @@ window.DocExporter = (() => {
 
     const children = [];
     const pageGroups = window.DocTemplates.buildFormPageGroups(tabId, formsList, layoutMode);
-    const HALF_TWIPS = 7550; // ~133mm mỗi nửa trang A4 (tổng 2 nửa ~266mm vừa khít vùng in 271mm của tờ A4)
+    // V3.4 FIX: Khổ A4 = 16838 twips, trừ lề trên/dưới (520*2 = 1040) còn 15798 twips.
+    // Hàng 1 đặt ATLEAST 7420 twips (~50% vùng in) có đường kẻ nét đứt dưới cùng; Hàng 2 để chiều cao tự nhiên (KHÔNG ép chiều cao dư) -> 2 biểu mẫu nằm gọn trên ĐÚNG 1 TRANG A4!
+    const TOP_HALF_TWIPS = 7420;
     const DASHED_CENTER_BORDER = { style: BorderStyle.DASHED, size: 8, color: '64748B' };
 
     for (let gIdx = 0; gIdx < pageGroups.length; gIdx++) {
@@ -320,26 +484,25 @@ window.DocExporter = (() => {
           rows: [
             new TableRow({
               cantSplit: true,
-              height: { value: HALF_TWIPS, rule: HeightRule.ATLEAST },
+              height: { value: TOP_HALF_TWIPS, rule: HeightRule.ATLEAST },
               children: [
                 new TableCell({
                   width: { size: 100, type: WidthType.PERCENTAGE },
                   borders: { ...NO_BORDERS, bottom: DASHED_CENTER_BORDER },
                   verticalAlign: VerticalAlign.TOP,
-                  margins: { top: 0, bottom: 180, left: 0, right: 0 },
+                  margins: { top: 0, bottom: 140, left: 0, right: 0 },
                   children: blocksTop
                 })
               ]
             }),
             new TableRow({
               cantSplit: true,
-              height: { value: HALF_TWIPS - 100, rule: HeightRule.ATLEAST },
               children: [
                 new TableCell({
                   width: { size: 100, type: WidthType.PERCENTAGE },
                   borders: { ...NO_BORDERS, top: DASHED_CENTER_BORDER },
                   verticalAlign: VerticalAlign.TOP,
-                  margins: { top: 220, bottom: 0, left: 0, right: 0 },
+                  margins: { top: 200, bottom: 0, left: 0, right: 0 },
                   children: blocksBot
                 })
               ]
@@ -347,7 +510,6 @@ window.DocExporter = (() => {
           ]
         }));
       } else {
-        // 1 biểu mẫu/trang (hoặc tự tách do quá dài, hoặc trang chỉ có 1 mẫu) -> không vẽ đường kẻ chia đôi
         const blocks = await buildFormBlocks(grp.forms[0]);
         children.push(...blocks);
       }
@@ -358,7 +520,7 @@ window.DocExporter = (() => {
       if (count === 1) {
         children.push(new Paragraph({ children: [new PageBreak()] }));
         const att = attachments[0];
-        const bytes = window.AppUtils.dataUrlToUint8Array(att.dataUrl);
+        const bytes = U.dataUrlToUint8Array(att.dataUrl);
         const dims = await getImageDimensions(att.dataUrl);
         const fit = fitBox(dims.w, dims.h, 580, singleHalf ? 380 : 820);
         children.push(new Paragraph({
@@ -374,7 +536,7 @@ window.DocExporter = (() => {
         children.push(new Paragraph({ children: [new PageBreak()] }));
         for (let idx = 0; idx < 2; idx++) {
           const att = attachments[idx];
-          const bytes = window.AppUtils.dataUrlToUint8Array(att.dataUrl);
+          const bytes = U.dataUrlToUint8Array(att.dataUrl);
           const dims = await getImageDimensions(att.dataUrl);
           const fit = fitBox(dims.w, dims.h, 560, 380);
           children.push(new Paragraph({
@@ -400,7 +562,7 @@ window.DocExporter = (() => {
               const att = attachments[idx];
               const cellChildren = [];
               if (att) {
-                const bytes = window.AppUtils.dataUrlToUint8Array(att.dataUrl);
+                const bytes = U.dataUrlToUint8Array(att.dataUrl);
                 const dims = await getImageDimensions(att.dataUrl);
                 const fit = fitBox(dims.w, dims.h, 175, 225);
                 cellChildren.push(new Paragraph({
@@ -438,7 +600,7 @@ window.DocExporter = (() => {
         properties: {
           page: {
             size: { width: 11906, height: 16838 },
-            margin: { top: 720, bottom: 720, left: 850, right: 850 }
+            margin: { top: 520, bottom: 520, left: 820, right: 820 }
           }
         },
         children
@@ -527,17 +689,56 @@ window.DocExporter = (() => {
     triggerDownload(blob, safeFilename(fileNameBase, 'docx'));
   }
 
-  // ==================== 3. EXPORT EXCEL (.xlsx) ====================
+  // ==================== 3. EXPORT EXCEL (.xlsx) — V3.4 TỰ MỞ RỘNG HÀNG KHI NHIỀU CHỮ + BẢNG CHI TIẾT + CHIA ĐÔI A4 ====================
+  function calcExcelRowHeight(text, colChars, linePt = 18.5, padPt = 10) {
+    const s = String(text || '').trim();
+    if (!s) return Math.max(22, linePt + padPt * 0.6);
+    const safeCap = Math.max(8, Math.floor(colChars * 0.78));
+    const totalLines = s.split(/\r?\n/).reduce((sum, seg) => {
+      return sum + Math.max(1, Math.ceil(seg.length / safeCap));
+    }, 0);
+    return Math.max(23, Math.ceil(totalLines * linePt + padPt));
+  }
+
+  function excelColLetter(n) {
+    let s = '';
+    let idx = n;
+    while (idx > 0) {
+      const m = (idx - 1) % 26;
+      s = String.fromCharCode(65 + m) + s;
+      idx = Math.floor((idx - 1) / 26);
+    }
+    return s;
+  }
+
   async function exportFormsToXlsx(tabId, formsList, layoutMode, signatureDataUrl, attachments, fileNameBase) {
     if (!window.ExcelJS) throw new Error('Thư viện xuất Excel (.xlsx) chưa sẵn sàng.');
+    const U = window.AppUtils;
     const wb = new window.ExcelJS.Workbook();
     const ws = wb.addWorksheet('Biểu mẫu', {
       pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
     });
-    ws.columns = [{ width: 22 }, { width: 22 }, { width: 22 }, { width: 24 }];
+
+    // Kiểm tra số cột lớn nhất nếu có bảng chi tiết (>4 cột)
+    let maxCols = 4;
+    formsList.forEach((f) => {
+      if (tabId !== 'tab3' && U.hasActiveReasonTable(f) && f.reasonTable.columns.length > maxCols) {
+        maxCols = f.reasonTable.columns.length;
+      }
+    });
+    const colWidths = maxCols === 4
+      ? [12, 34, 22, 24]
+      : Array.from({ length: maxCols }, (_, i) => (i === 0 ? 8 : (i === 1 ? 30 : 18)));
+    ws.columns = colWidths.map((w) => ({ width: w }));
+    const totalSheetChars = colWidths.reduce((a, b) => a + b, 0);
+    const lastColLetter = excelColLetter(maxCols);
 
     let rowIdx = 1;
     const fontBase = { name: 'Times New Roman', size: 12 };
+    const thinBorder = {
+      top: { style: 'thin' }, bottom: { style: 'thin' },
+      left: { style: 'thin' }, right: { style: 'thin' }
+    };
     const pageGroups = window.DocTemplates.buildFormPageGroups(tabId, formsList, layoutMode);
 
     function renderFormIntoSheet(form) {
@@ -545,9 +746,9 @@ window.DocExporter = (() => {
       let usedHeightPt = 0;
 
       const unitLines = window.DocTemplates.getUnitLines(form);
-      const amountNum = window.AppUtils.formatNumberVN(form.amount);
+      const amountNum = U.formatNumberVN(form.amount);
       const currency = form.currency || 'VNĐ';
-      const amountWords = window.AppUtils.numberToVietnameseWords(form.amount, currency);
+      const amountWords = U.numberToVietnameseWords(form.amount, currency);
       const docTitle = tabId === 'tab3'
         ? 'GIẤY BIÊN NHẬN\nNHẬN TIỀN CÔNG TÁC PHÍ'
         : (tabId === 'tab4' ? 'GIẤY ĐỀ NGHỊ TẠM ỨNG' : 'GIẤY ĐỀ XUẤT THANH TOÁN');
@@ -557,27 +758,109 @@ window.DocExporter = (() => {
       ws.getCell(`A${rowIdx}`).font = { ...fontBase, bold: true, size: 10.5 };
       ws.getCell(`A${rowIdx}`).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
 
-      ws.mergeCells(`C${rowIdx}:D${rowIdx + 2}`);
+      ws.mergeCells(`C${rowIdx}:${lastColLetter}${rowIdx + 2}`);
       ws.getCell(`C${rowIdx}`).value = docTitle;
       ws.getCell(`C${rowIdx}`).font = { ...fontBase, bold: true, size: 14 };
       ws.getCell(`C${rowIdx}`).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-      ws.getRow(rowIdx).height = 19;
-      ws.getRow(rowIdx + 1).height = 19;
-      ws.getRow(rowIdx + 2).height = 19;
+      ws.getRow(rowIdx).height = 20;
+      ws.getRow(rowIdx + 1).height = 20;
+      ws.getRow(rowIdx + 2).height = 20;
       ws.getRow(rowIdx + 3).height = 10;
-      usedHeightPt += 67;
+      usedHeightPt += 70;
       rowIdx += 4;
 
       const addMergedRow = (text, bold = false, italic = false) => {
-        ws.mergeCells(`A${rowIdx}:D${rowIdx}`);
+        ws.mergeCells(`A${rowIdx}:${lastColLetter}${rowIdx}`);
         const cell = ws.getCell(`A${rowIdx}`);
         cell.value = text;
         cell.font = { ...fontBase, bold, italic };
         cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
-        const lines = Math.max(1, Math.ceil(String(text || '').length / 72));
-        const rh = Math.max(21, lines * 18);
+        const rh = calcExcelRowHeight(text, totalSheetChars, 18.5, 10);
         ws.getRow(rowIdx).height = rh;
         usedHeightPt += rh;
+        rowIdx++;
+      };
+
+      const renderReasonDetailExcelTable = () => {
+        if (tabId === 'tab3' || !U.hasActiveReasonTable(form)) return;
+        const tbl = form.reasonTable;
+        const cols = tbl.columns || ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'];
+        const costIdx = U.getReasonTableCostColIndex(cols);
+        const activeRows = (tbl.rows || []).filter((r) =>
+          Array.isArray(r) && r.some((cell, ci) => ci > 0 && String(cell || '').trim() !== '')
+        );
+        if (activeRows.length === 0) return;
+
+        // Header row
+        let headMaxH = 24;
+        cols.forEach((h, ci) => {
+          const c = ws.getCell(`${excelColLetter(ci + 1)}${rowIdx}`);
+          c.value = String(h || '');
+          c.font = { ...fontBase, bold: true, size: 11.5 };
+          c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+          c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+          c.border = thinBorder;
+          const rh = calcExcelRowHeight(h, colWidths[ci] || 18, 17, 8);
+          if (rh > headMaxH) headMaxH = rh;
+        });
+        ws.getRow(rowIdx).height = headMaxH;
+        usedHeightPt += headMaxH;
+        rowIdx++;
+
+        // Data rows: TT & Chi phí centered; Nội dung & all other columns justified + auto-expanded row height!
+        activeRows.forEach((row, ri) => {
+          let rowMaxH = 23;
+          cols.forEach((_, ci) => {
+            const rawVal = ci === 0 ? String(ri + 1) : (row[ci] || '');
+            const val = ci === costIdx && rawVal ? U.formatNumberVN(rawVal) : rawVal;
+            const c = ws.getCell(`${excelColLetter(ci + 1)}${rowIdx}`);
+            c.value = val;
+            c.font = { ...fontBase, size: 11.5 };
+            c.alignment = {
+              horizontal: (ci === 0 || ci === costIdx) ? 'center' : 'justify',
+              vertical: 'middle',
+              wrapText: true
+            };
+            c.border = thinBorder;
+            const rh = calcExcelRowHeight(val, colWidths[ci] || 18, 17.5, 10);
+            if (rh > rowMaxH) rowMaxH = rh;
+          });
+          ws.getRow(rowIdx).height = rowMaxH;
+          usedHeightPt += rowMaxH;
+          rowIdx++;
+        });
+
+        // Tổng cộng row
+        const totalStr = U.formatNumberVN(U.computeReasonTableTotal(tbl)) || '0';
+        if (costIdx >= 1) {
+          ws.mergeCells(`A${rowIdx}:${excelColLetter(costIdx)}${rowIdx}`);
+          const lblCell = ws.getCell(`A${rowIdx}`);
+          lblCell.value = 'Tổng cộng';
+          lblCell.font = { ...fontBase, bold: true, size: 11.5 };
+          lblCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+          const totCell = ws.getCell(`${excelColLetter(costIdx + 1)}${rowIdx}`);
+          totCell.value = totalStr;
+          totCell.font = { ...fontBase, bold: true, size: 11.5 };
+          totCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+          for (let ci = 0; ci < cols.length; ci++) {
+            ws.getCell(`${excelColLetter(ci + 1)}${rowIdx}`).border = thinBorder;
+          }
+        } else {
+          ws.mergeCells(`A${rowIdx}:${excelColLetter(cols.length)}${rowIdx}`);
+          const c = ws.getCell(`A${rowIdx}`);
+          c.value = `Tổng cộng: ${totalStr}`;
+          c.font = { ...fontBase, bold: true, size: 11.5 };
+          c.alignment = { horizontal: 'center', vertical: 'middle' };
+          for (let ci = 0; ci < cols.length; ci++) {
+            ws.getCell(`${excelColLetter(ci + 1)}${rowIdx}`).border = thinBorder;
+          }
+        }
+        ws.getRow(rowIdx).height = 24;
+        usedHeightPt += 24;
+        rowIdx++;
+
+        ws.getRow(rowIdx).height = 6;
+        usedHeightPt += 6;
         rowIdx++;
       };
 
@@ -595,11 +878,13 @@ window.DocExporter = (() => {
       } else if (tabId === 'tab4') {
         addMergedRow(`Họ và tên: ${form.fullName || ''}`);
         addMergedRow(`Lý do tạm ứng: ${form.reason || ''}`);
+        renderReasonDetailExcelTable();
         addMergedRow(`Số tiền (bằng số): ${amountNum ? `${amountNum} ${currency}` : ''}   Bằng chữ: ${amountWords}`);
       } else {
         addMergedRow(`Họ và tên: ${form.fullName || ''}`);
         addMergedRow(`Chức vụ: ${form.position || 'Chuyên viên đào tạo'}`);
         addMergedRow(`Lý do thanh toán: ${form.reason || ''}`);
+        renderReasonDetailExcelTable();
         addMergedRow(`Số tiền (Bằng số): ${amountNum ? `${amountNum} ${currency}` : ''}   Bằng chữ: ${amountWords}`);
       }
 
@@ -607,7 +892,7 @@ window.DocExporter = (() => {
       usedHeightPt += 8;
       rowIdx++;
 
-      ws.mergeCells(`C${rowIdx}:D${rowIdx}`);
+      ws.mergeCells(`C${rowIdx}:${lastColLetter}${rowIdx}`);
       ws.getCell(`C${rowIdx}`).value = tabId === 'tab3'
         ? `Hà Nội, ngày ${form.dateDay || '...'} tháng ${form.dateMonth || '...'} năm ${form.dateYear || '...'}`
         : `Ngày ${form.dateDay || '...'} tháng ${form.dateMonth || '...'} năm ${form.dateYear || '...'}`;
@@ -621,13 +906,13 @@ window.DocExporter = (() => {
         ? [
             { key: 'accountant', colLetter: 'A', colNum: 0, title: 'Kế toán', name: form.signerAccountant || '' },
             { key: 'treasurer', colLetter: 'B', colNum: 1, title: 'Thủ quỹ', name: form.signerTreasurer || '' },
-            { key: 'proposer', colLetter: 'D', colNum: 3, title: 'Người đề nghị', name: form.signerProposer || form.fullName || '' }
+            { key: 'proposer', colLetter: lastColLetter, colNum: maxCols - 1, title: 'Người đề nghị', name: form.signerProposer || form.fullName || '' }
           ]
         : [
             { key: 'director', colLetter: 'A', colNum: 0, title: form.directorRole || 'Giám đốc', name: form.signerDirector || '' },
             { key: 'accountant', colLetter: 'B', colNum: 1, title: 'Kế toán', name: form.signerAccountant || '' },
             { key: 'treasurer', colLetter: 'C', colNum: 2, title: 'Thủ quỹ', name: form.signerTreasurer || '' },
-            { key: 'proposer', colLetter: 'D', colNum: 3, title: tabId === 'tab3' ? 'Người nhận' : 'Người đề nghị', name: form.signerProposer || form.fullName || '' }
+            { key: 'proposer', colLetter: lastColLetter, colNum: maxCols - 1, title: tabId === 'tab3' ? 'Người nhận' : 'Người đề nghị', name: form.signerProposer || form.fullName || '' }
           ];
 
       ws.getRow(rowIdx).height = 20;
@@ -663,25 +948,21 @@ window.DocExporter = (() => {
       return { startRow, endRow: rowIdx - 1, usedHeightPt };
     }
 
-    const HALF_A4_PT = 386; // ~136mm nửa trang A4
+    const HALF_A4_PT = 386;
     pageGroups.forEach((grp, gIdx) => {
       if (grp.mode === 'two' && grp.forms.length === 2) {
         const topMeta = renderFormIntoSheet(grp.forms[0]);
-        // Bù khoảng trống để đường kẻ chia đôi nằm chính xác giữa khổ giấy A4
         const remainPt = Math.max(12, HALF_A4_PT - topMeta.usedHeightPt);
         ws.getRow(rowIdx).height = remainPt;
         const dashedBorder = { bottom: { style: 'dashed', color: { argb: 'FF64748B' } } };
-        ['A', 'B', 'C', 'D'].forEach((col) => {
-          ws.getCell(`${col}${rowIdx}`).border = dashedBorder;
-        });
+        for (let ci = 1; ci <= maxCols; ci++) {
+          ws.getCell(`${excelColLetter(ci)}${rowIdx}`).border = dashedBorder;
+        }
         rowIdx++;
-
-        // Khoảng thở nhỏ dưới đường cắt rồi vẽ Biểu mẫu 2
         ws.getRow(rowIdx).height = 14;
         rowIdx++;
         renderFormIntoSheet(grp.forms[1]);
       } else {
-        // 1 biểu mẫu/trang (hoặc tự tách do quá dài) -> KHÔNG vẽ đường kẻ chia đôi
         renderFormIntoSheet(grp.forms[0]);
       }
 
@@ -725,10 +1006,8 @@ window.DocExporter = (() => {
     const ws = wb.addWorksheet(`Tháng ${String(month).padStart(2, '0')}-${year}`, {
       pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
     });
-    ws.columns = [
-      { width: 6 }, { width: 8 }, { width: 8 }, { width: 26 },
-      { width: 24 }, { width: 36 }, { width: 14 }, { width: 15 }, { width: 16 }
-    ];
+    const schedWidths = [6, 8, 8, 26, 24, 36, 14, 15, 18];
+    ws.columns = schedWidths.map((w) => ({ width: w }));
 
     ws.mergeCells('A1:I1');
     ws.getCell('A1').value = `LỊCH CÔNG TÁC THÁNG ${String(month).padStart(2, '0')}/${year}`;
@@ -738,7 +1017,7 @@ window.DocExporter = (() => {
 
     const headers = ['TT', 'Ngày', 'Thứ', 'Đơn vị công tác', 'Tên giảng viên', 'Nội dung giảng dạy', 'Pháp nhân đại diện', 'Công tác phí', 'Ghi chú'];
     const headerRow = ws.getRow(3);
-    headerRow.height = 28;
+    headerRow.height = 30;
     const thinBorder = {
       top: { style: 'thin' }, bottom: { style: 'thin' },
       left: { style: 'thin' }, right: { style: 'thin' }
@@ -754,10 +1033,10 @@ window.DocExporter = (() => {
 
     (rows.length ? rows : [{}]).forEach((r, idx) => {
       const rr = ws.getRow(4 + idx);
-      rr.height = 24;
       const numFee = window.AppUtils.parseNumberVN(r.allowance);
       const vals = [idx + 1, r.day || '', r.weekday || '', r.unit || '', r.lecturer || '', r.content || '', r.legalEntity || '', numFee || '', r.note || ''];
       const aligns = ['center', 'center', 'center', 'center', 'justify', 'justify', 'center', 'center', 'left'];
+      let maxH = 26;
       vals.forEach((v, i) => {
         const c = rr.getCell(i + 1);
         c.value = v;
@@ -765,7 +1044,11 @@ window.DocExporter = (() => {
         c.alignment = { horizontal: aligns[i], vertical: 'middle', wrapText: true };
         if (i === 7 && numFee) c.numFmt = '#,##0';
         c.border = thinBorder;
+        const rh = calcExcelRowHeight(String(v || ''), schedWidths[i], 18, 10);
+        if (rh > maxH) maxH = rh;
       });
+      // V3.4: Tự động mở rộng chiều cao hàng theo ô dài nhất!
+      rr.height = maxH;
     });
 
     const totalRowIdx = 4 + (rows.length || 1);
@@ -777,6 +1060,7 @@ window.DocExporter = (() => {
     ws.getCell(`H${totalRowIdx}`).font = { name: 'Times New Roman', size: 12, bold: true };
     ws.getCell(`H${totalRowIdx}`).numFmt = '#,##0';
     ws.getCell(`H${totalRowIdx}`).alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(totalRowIdx).height = 26;
     for (let i = 1; i <= 9; i++) {
       ws.getRow(totalRowIdx).getCell(i).border = thinBorder;
     }
