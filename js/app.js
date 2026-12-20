@@ -31,6 +31,7 @@
       defaultName: '',
       destinations: [],
       reasons: [],
+      reasonsByTab: { tab1: [], tab2: [], tab3: [], tab4: [] },
       currencies: [],
       signers: { director: [], accountant: [], treasurer: [], proposer: [] },
       addedAt: {},
@@ -39,6 +40,8 @@
     },
     editors: {},
     historySearch: { tab1: '', tab2: '', tab3: '', tab4: '' },
+    historyFormatFilter: { tab1: 'all', tab2: 'all', tab3: 'all', tab4: 'all' },
+    promptCloseTimer: null,
     historyCollapsed: {},
     schedMonth: new Date().getMonth() + 1,
     schedYear: new Date().getFullYear(),
@@ -119,7 +122,7 @@
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
       const isDark = document.body.classList.contains('dark-mode');
-      const DURATION = 2000; // Đúng 2 giây theo yêu cầu!
+      const DURATION = 1200; // V3.5: Chỉnh mượt gọn đúng 1,2 giây!
       const startTime = performance.now();
 
       const docX = 96;
@@ -529,6 +532,77 @@
     }, 220);
   }
 
+
+  // ==================== V3.5: POPUP NHẬP LIỆU CHUẨN iOS (THAY THẾ HOÀN TOÀN prompt() — KHÔNG CÒN "quyettoancdms.pages.dev cho biết") ====================
+  function openIosPromptModal({ title = 'Nhập thông tin', message = '', defaultValue = '', placeholder = '', inputType = 'text', inputMode = '', confirmText = 'Xác nhận', onConfirm }) {
+    const root = document.getElementById('promptModalRoot');
+    if (!root) return;
+    if (state.promptCloseTimer) {
+      clearTimeout(state.promptCloseTimer);
+      state.promptCloseTimer = null;
+    }
+
+    const closePrompt = (cb = null) => {
+      const bd = root.querySelector('#iosPromptBackdrop');
+      if (!bd) {
+        root.innerHTML = '';
+        if (typeof cb === 'function') cb();
+        return;
+      }
+      if (bd.classList.contains('is-closing')) return;
+      bd.classList.add('is-closing');
+      state.promptCloseTimer = setTimeout(() => {
+        state.promptCloseTimer = null;
+        root.innerHTML = '';
+        if (typeof cb === 'function') cb();
+      }, 210);
+    };
+
+    root.innerHTML = `
+      <div class="modal-backdrop prompt-backdrop" id="iosPromptBackdrop">
+        <div class="modal-box modal-ios-prompt">
+          <div class="modal-header">
+            <h3 class="modal-title">${U.escapeHtml(title)}</h3>
+            <button type="button" class="modal-close" data-close-prompt>&times;</button>
+          </div>
+          <div class="modal-body">
+            ${message ? `<p class="ios-prompt-msg">${U.escapeHtml(message)}</p>` : ''}
+            <input type="${U.escapeHtml(inputType)}" ${inputMode ? `inputmode="${U.escapeHtml(inputMode)}"` : ''} class="input-ctl" id="iosPromptInput" placeholder="${U.escapeHtml(placeholder)}" value="${U.escapeHtml(defaultValue)}" />
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm btn-glass" data-close-prompt>Huỷ</button>
+            <button type="button" class="btn btn-sm btn-primary" id="iosPromptOkBtn">${U.escapeHtml(confirmText)}</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const bd = root.querySelector('#iosPromptBackdrop');
+    const inp = root.querySelector('#iosPromptInput');
+    const okBtn = root.querySelector('#iosPromptOkBtn');
+
+    const submit = () => {
+      const val = inp.value;
+      closePrompt(() => {
+        if (typeof onConfirm === 'function') onConfirm(val);
+      });
+    };
+
+    bd.addEventListener('click', (e) => {
+      if (e.target === bd || e.target.closest('[data-close-prompt]')) closePrompt();
+    });
+    okBtn.onclick = submit;
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closePrompt(); }
+    });
+
+    requestAnimationFrame(() => {
+      inp.focus();
+      try { inp.select(); } catch (_) {}
+    });
+  }
+
   function isCurrentUserAdmin() {
     return !!(state.currentUser && state.currentUser.role === 'admin');
   }
@@ -689,6 +763,7 @@
       defaultName: '',
       destinations: [],
       reasons: [],
+      reasonsByTab: { tab1: [], tab2: [], tab3: [], tab4: [] },
       currencies: [],
       signers: { director: [], accountant: [], treasurer: [], proposer: [] },
       addedAt: {},
@@ -701,6 +776,17 @@
     if (!Array.isArray(state.presets.names)) state.presets.names = [];
     if (!Array.isArray(state.presets.destinations)) state.presets.destinations = [];
     if (!Array.isArray(state.presets.reasons)) state.presets.reasons = [];
+    if (!state.presets.reasonsByTab || typeof state.presets.reasonsByTab !== 'object') {
+      state.presets.reasonsByTab = { tab1: [], tab2: [], tab3: [...state.presets.reasons], tab4: [] };
+    }
+    ['tab1', 'tab2', 'tab3', 'tab4'].forEach((tid) => {
+      if (!Array.isArray(state.presets.reasonsByTab[tid])) state.presets.reasonsByTab[tid] = [];
+    });
+    // Đồng bộ ngược dữ liệu reasons cũ sang reasonsByTab.tab3 (không trùng lặp)
+    if (state.presets.reasons.length > 0) {
+      const seen3 = new Set(state.presets.reasonsByTab.tab3);
+      state.presets.reasons.forEach((r) => { if (r && !seen3.has(r)) { seen3.add(r); state.presets.reasonsByTab.tab3.push(r); } });
+    }
     if (!Array.isArray(state.presets.currencies)) state.presets.currencies = [];
     if (!state.presets.addedAt) state.presets.addedAt = {};
     if (!state.presets.deletedPresets) state.presets.deletedPresets = {};
@@ -913,12 +999,22 @@
         return out;
       };
 
+      const lpRbt = lp.reasonsByTab || {};
+      const rpRbt = rp.reasonsByTab || {};
+      const mergedRbt = {
+        tab1: mergePresetArr('reasons_tab1', lpRbt.tab1, rpRbt.tab1),
+        tab2: mergePresetArr('reasons_tab2', lpRbt.tab2, rpRbt.tab2),
+        tab3: mergePresetArr('reasons_tab3', lpRbt.tab3 || lp.reasons, rpRbt.tab3 || rp.reasons),
+        tab4: mergePresetArr('reasons_tab4', lpRbt.tab4, rpRbt.tab4)
+      };
+
       state.presets = {
         ...lp,
         ...rp,
         names: mergePresetArr('names', lp.names, rp.names),
         destinations: mergePresetArr('destinations', lp.destinations, rp.destinations),
         reasons: mergePresetArr('reasons', lp.reasons, rp.reasons),
+        reasonsByTab: mergedRbt,
         currencies: mergePresetArr('currencies', lp.currencies, rp.currencies),
         defaultName: lp.defaultName !== undefined && lp.defaultName !== '' ? lp.defaultName : (rp.defaultName || ''),
         signers: { ...(rp.signers || {}), ...(lp.signers || {}) },
@@ -2418,13 +2514,21 @@
           };
 
           wrap.querySelector('#rtAddColBtn').onclick = () => {
-            const name = prompt('Nhập tên tiêu đề cột mới:', 'Cột mới');
-            if (!name || !name.trim()) return;
-            tbl.columns.push(name.trim());
-            tbl.rows.forEach((r) => r.push(''));
-            wrap.innerHTML = renderTableEditorInner();
-            bindInner();
-            persistReasonTableDraft(false);
+            openIosPromptModal({
+              title: '➕ Thêm cột mới',
+              message: 'Nhập tên tiêu đề cột mới cho bảng chi tiết:',
+              defaultValue: 'Cột mới',
+              placeholder: 'VD: Số lượng, Đơn giá, Ghi chú...',
+              confirmText: 'Thêm cột',
+              onConfirm: (name) => {
+                if (!name || !name.trim()) return;
+                tbl.columns.push(name.trim());
+                tbl.rows.forEach((r) => r.push(''));
+                wrap.innerHTML = renderTableEditorInner();
+                bindInner();
+                persistReasonTableDraft(false);
+              }
+            });
           };
 
           wrap.querySelector('#rtDelColBtn').onclick = async () => {
@@ -2529,12 +2633,19 @@
     if (editBtn) {
       editBtn.onclick = () => {
         const cur = getEffectiveTab2LecturerName(form);
-        const edited = prompt('Nhập tên giảng viên trích sang Lịch công tác (Tab 5):', cur);
-        if (edited === null) return;
-        form.lecturerName = edited.trim();
-        form.lecturerManual = !!form.lecturerName;
-        host.innerHTML = renderTab2LecturerDetectBarHtml(form);
-        bindTab2LecturerDetectEvents(tabId, form);
+        openIosPromptModal({
+          title: '👨‍🏫 Sửa tên giảng viên',
+          message: 'Nhập tên giảng viên trích sang Lịch công tác (Tab 5):',
+          defaultValue: cur,
+          placeholder: 'VD: Nguyễn Thành Trung',
+          confirmText: 'Áp dụng',
+          onConfirm: (edited) => {
+            form.lecturerName = String(edited || '').trim();
+            form.lecturerManual = !!form.lecturerName;
+            host.innerHTML = renderTab2LecturerDetectBarHtml(form);
+            bindTab2LecturerDetectEvents(tabId, form);
+          }
+        });
       };
     }
     const resetBtn = host.querySelector('#resetAutoLecBtn');
@@ -2597,6 +2708,203 @@
       el.textContent = String(cnt);
       el.classList.toggle('hidden', cnt === 0);
     });
+  }
+
+
+  // ==================== V3.5: TỰ LƯU & TỰ BẬT BẢNG GỢI Ý LÝ DO TÁCH RIÊNG THEO TỪNG TAB ====================
+  function ensureTabReasonsList(tabId) {
+    if (!state.presets.reasonsByTab || typeof state.presets.reasonsByTab !== 'object') {
+      state.presets.reasonsByTab = { tab1: [], tab2: [], tab3: [], tab4: [] };
+    }
+    if (!Array.isArray(state.presets.reasonsByTab[tabId])) {
+      state.presets.reasonsByTab[tabId] = [];
+    }
+    return state.presets.reasonsByTab[tabId];
+  }
+
+  function getTabSavedReasons(tabId) {
+    const savedList = ensureTabReasonsList(tabId);
+    const delMap = (state.presets && state.presets.deletedPresets) || {};
+    const addMap = (state.presets && state.presets.addedAt) || {};
+    const seen = new Set();
+    const out = [];
+
+    const pushIfValid = (raw) => {
+      const s = String(raw || '').trim();
+      if (s.length < 3 || seen.has(s)) return;
+      const k = `reasons_${tabId}:${s}`;
+      const delTs = Number(delMap[k]) || 0;
+      const addTs = Number(addMap[k]) || 0;
+      if (delTs && delTs >= addTs) return;
+      seen.add(s);
+      out.push(s);
+    };
+
+    savedList.forEach(pushIfValid);
+    if (tabId === 'tab3') (state.presets.reasons || []).forEach(pushIfValid);
+    // Bổ sung thêm các lý do đã từng nhập trong Lịch sử đúng Tab đó
+    getUserVisibleRecords(tabId).forEach((rec) => {
+      (rec.forms || []).forEach((f) => pushIfValid(f.reason));
+    });
+    return out;
+  }
+
+  async function autoRememberTabReason(tabId, rawVal, silent = true) {
+    const val = String(rawVal || '').trim();
+    if (val.length < 5) return false;
+    const list = ensureTabReasonsList(tabId);
+    if (!state.presets.addedAt) state.presets.addedAt = {};
+    if (!state.presets.deletedPresets) state.presets.deletedPresets = {};
+
+    const key = `reasons_${tabId}:${val}`;
+    const alreadyTop = list[0] === val;
+    state.presets.addedAt[key] = Date.now();
+    delete state.presets.deletedPresets[key];
+
+    state.presets.reasonsByTab[tabId] = [val, ...list.filter((x) => String(x).trim() !== val)].slice(0, 60);
+    if (tabId === 'tab3') {
+      state.presets.addedAt[`reasons:${val}`] = Date.now();
+      delete state.presets.deletedPresets[`reasons:${val}`];
+      state.presets.reasons = [val, ...(state.presets.reasons || []).filter((x) => String(x).trim() !== val)].slice(0, 60);
+    }
+    if (!alreadyTop || !silent) {
+      await persistAll(true);
+      updatePresetCountBadges();
+      if (!silent) {
+        triggerImmediateSyncUp();
+        showToast(`Đã lưu lý do vào danh sách (${state.presets.reasonsByTab[tabId].length})!`, 'success', 2000);
+      }
+    }
+    return true;
+  }
+
+  async function deleteTabReasonSuggestion(tabId, val) {
+    ensureTabReasonsList(tabId);
+    if (!state.presets.deletedPresets) state.presets.deletedPresets = {};
+    state.presets.reasonsByTab[tabId] = state.presets.reasonsByTab[tabId].filter((x) => x !== val);
+    state.presets.deletedPresets[`reasons_${tabId}:${val}`] = Date.now();
+    if (tabId === 'tab3') {
+      state.presets.reasons = (state.presets.reasons || []).filter((x) => x !== val);
+      state.presets.deletedPresets[`reasons:${val}`] = Date.now();
+    }
+    await persistAll(true);
+    updatePresetCountBadges();
+    triggerImmediateSyncUp();
+  }
+
+  function closeReasonSuggestDropdown(immediate = false) {
+    const host = document.getElementById('reasonSuggestHost');
+    if (!host) return;
+    const dd = host.querySelector('.reason-suggest-dropdown');
+    if (!dd || immediate) {
+      host.innerHTML = '';
+      return;
+    }
+    dd.classList.add('is-closing');
+    setTimeout(() => {
+      if (host.contains(dd)) host.innerHTML = '';
+    }, 160);
+  }
+
+  function renderReasonSuggestDropdown(tabId, form, filterText = '') {
+    const host = document.getElementById('reasonSuggestHost');
+    if (!host) return;
+    const allItems = getTabSavedReasons(tabId);
+    const nq = U.normalizeText(filterText || '').trim();
+    const filtered = allItems.filter((it) => !nq || U.normalizeText(it).includes(nq));
+
+    if (allItems.length === 0 || (nq && filtered.length === 0)) {
+      host.innerHTML = '';
+      return;
+    }
+
+    const tabLabelMap = {
+      tab1: 'Lý do chi phí đi lớp đã nhập',
+      tab2: 'Lý do giảng viên phí đã nhập',
+      tab3: 'Lý do đi công tác đã nhập',
+      tab4: 'Lý do tạm ứng đã nhập'
+    };
+
+    host.innerHTML = `
+      <div class="reason-suggest-dropdown" id="reasonSuggestDropdown">
+        <div class="reason-suggest-head">
+          <span>💡 ${U.escapeHtml(tabLabelMap[tabId] || 'Lý do đã nhập')} (${filtered.length})</span>
+          <button type="button" class="btn btn-xs btn-glass" id="closeReasonSuggestBtn" style="padding:2px 7px;font-size:11px;">✕ Đóng</button>
+        </div>
+        <div class="reason-suggest-list">
+          ${filtered.slice(0, 25).map((item) => `
+            <div class="reason-suggest-item" data-suggest-reason="${U.escapeHtml(item)}">
+              <span class="reason-suggest-text">${U.escapeHtml(item)}</span>
+              <button type="button" class="reason-suggest-del" data-del-suggest="${U.escapeHtml(item)}" title="Xoá khỏi gợi ý">&times;</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+
+    const closeBtn = host.querySelector('#closeReasonSuggestBtn');
+    if (closeBtn) {
+      closeBtn.onmousedown = (e) => e.preventDefault();
+      closeBtn.onclick = () => closeReasonSuggestDropdown();
+    }
+
+    host.querySelectorAll('.reason-suggest-item').forEach((row) => {
+      row.onmousedown = (e) => e.preventDefault();
+      row.onclick = (e) => {
+        if (e.target.closest('.reason-suggest-del')) return;
+        const val = row.dataset.suggestReason;
+        form.reason = val;
+        form.courseName = U.extractCourseName(val);
+        const ta = document.getElementById('f_reason');
+        if (ta) ta.value = val;
+        if (tabId === 'tab2' && !form.lecturerManual) {
+          form.lecturerName = U.extractLecturerNameFromReason(val);
+          const lHost = document.getElementById('tab2LecturerDetectHost');
+          if (lHost) {
+            lHost.innerHTML = renderTab2LecturerDetectBarHtml(form);
+            bindTab2LecturerDetectEvents(tabId, form);
+          }
+        }
+        refreshLiveA4Preview(tabId);
+        closeReasonSuggestDropdown();
+      };
+    });
+
+    host.querySelectorAll('.reason-suggest-del').forEach((btn) => {
+      btn.onmousedown = (e) => e.preventDefault();
+      btn.onclick = async (e) => {
+        e.stopPropagation();
+        const val = btn.dataset.delSuggest;
+        closeReasonSuggestDropdown(true);
+        await playDeleteTrashAnimation(val, 'Xoá khỏi danh sách gợi ý lý do');
+        await deleteTabReasonSuggestion(tabId, val);
+        const ta = document.getElementById('f_reason');
+        renderReasonSuggestDropdown(tabId, form, ta ? ta.value : '');
+      };
+    });
+  }
+
+  // ==================== V3.5: HUY HIỆU ĐỊNH DẠNG XUẤT FILE TRONG LỊCH SỬ ====================
+  function normalizeExportFormats(rec) {
+    if (!rec) return [];
+    const arr = Array.isArray(rec.exportFormats) ? rec.exportFormats : [];
+    return Array.from(new Set(arr.filter((x) => ['docx', 'xlsx', 'pdf'].includes(x))));
+  }
+
+  function renderExportFormatBadgesHtml(rec) {
+    const fmts = normalizeExportFormats(rec);
+    if (fmts.length === 0) {
+      return `<span class="history-fmt-badges"><span class="fmt-badge fmt-saved" title="Mới lưu lịch sử, chưa xuất tệp">💾 Chỉ lưu</span></span>`;
+    }
+    const meta = {
+      docx: { cls: 'fmt-docx', icon: '📘', label: 'Word' },
+      xlsx: { cls: 'fmt-xlsx', icon: '📗', label: 'Excel' },
+      pdf:  { cls: 'fmt-pdf',  icon: '📕', label: 'PDF' }
+    };
+    return `<span class="history-fmt-badges">${fmts.map((f) => {
+      const m = meta[f];
+      return `<span class="fmt-badge ${m.cls}" title="Đã xuất định dạng ${m.label}">${m.icon} ${m.label}</span>`;
+    }).join('')}</span>`;
   }
 
   // ==================== TAB 3 DESTINATION ALLOWANCE STATUS BANNER ====================
@@ -2820,7 +3128,10 @@
                     📊 ${U.hasActiveReasonTable(form) ? 'Sửa bảng' : 'Tạo bảng'}
                   </button>`}
               </label>
-              <textarea class="textarea-ctl" id="f_reason" placeholder="Nhập ${reasonLabel.toLowerCase()}...">${U.escapeHtml(form.reason || '')}</textarea>
+              <div class="reason-suggest-wrap" id="reasonSuggestWrap">
+                <textarea class="textarea-ctl" id="f_reason" placeholder="Bấm để chọn lý do đã nhập hoặc gõ mới...">${U.escapeHtml(form.reason || '')}</textarea>
+                <div id="reasonSuggestHost"></div>
+              </div>
               ${tabId !== 'tab3' ? `<div id="reasonTableSummaryHost">${renderReasonTableSummaryHtml(form)}</div>` : ''}
               ${tabId === 'tab2' ? `<div id="tab2LecturerDetectHost">${renderTab2LecturerDetectBarHtml(form)}</div>` : ''}
             </div>
@@ -3276,8 +3587,11 @@
       };
     }
 
-    // 5. Reason (tự trích xuất tên khóa + tự nhận diện tên giảng viên viết hoa ở Tab 2) + List Picker Popup cho Tab 3
-    document.getElementById('f_reason').oninput = (e) => {
+    // 5. Reason (tự lưu bộ nhớ + tự bật bảng gợi ý theo từng Tab + tự trích khóa học & tên giảng viên Tab 2)
+    const reasonEl = document.getElementById('f_reason');
+    reasonEl.onfocus = () => renderReasonSuggestDropdown(tabId, form, reasonEl.value);
+    reasonEl.onclick = () => renderReasonSuggestDropdown(tabId, form, reasonEl.value);
+    reasonEl.oninput = (e) => {
       form.reason = e.target.value;
       form.courseName = U.extractCourseName(form.reason);
       if (tabId === 'tab2' && !form.lecturerManual) {
@@ -3288,7 +3602,13 @@
           bindTab2LecturerDetectEvents(tabId, form);
         }
       }
+      renderReasonSuggestDropdown(tabId, form, form.reason);
       refreshLiveA4Preview(tabId);
+    };
+    reasonEl.onblur = () => {
+      const val = (reasonEl.value || '').trim();
+      if (val.length >= 5) autoRememberTabReason(tabId, val, true);
+      setTimeout(() => closeReasonSuggestDropdown(), 180);
     };
 
     const saveReasonBtn = document.getElementById('saveReasonBtn');
@@ -3297,7 +3617,8 @@
         const inp = document.getElementById('f_reason');
         const val = (inp ? inp.value : form.reason || '').trim();
         form.reason = val;
-        await savePresetItem('reasons', val, 'lý do đi công tác');
+        if (!val) return showToast('Vui lòng nhập lý do công tác trước khi lưu', 'error');
+        await autoRememberTabReason('tab3', val, false);
       };
     }
     const openReasonListBtn = document.getElementById('openReasonListBtn');
@@ -3305,7 +3626,7 @@
       openReasonListBtn.onclick = () => {
         openPresetPickerModal({
           title: '📝 Danh sách Lý do đi công tác đã lưu',
-          items: [...(state.presets.reasons || [])],
+          items: getTabSavedReasons('tab3'),
           emptyText: 'Chưa có lý do đi công tác nào được lưu.',
           onSelect: (r) => {
             form.reason = r;
@@ -3313,7 +3634,7 @@
             renderFormTabWorkspace(tabId);
           },
           onDelete: async (r) => {
-            await deletePresetItem('reasons', r);
+            await deleteTabReasonSuggestion('tab3', r);
           }
         });
       };
@@ -3340,16 +3661,26 @@
     };
     document.getElementById('f_currency').onchange = async (e) => {
       if (e.target.value === '__OTHER__') {
-        const custom = prompt('Nhập đơn vị tiền tệ khác (VD: USD, EUR, JPY):');
-        if (custom && custom.trim()) {
-          const val = custom.trim();
-          form.currency = val;
-          if (val !== 'VNĐ' && !state.presets.currencies.includes(val)) {
-            state.presets.currencies.push(val);
-            await persistAll(true);
+        e.target.value = form.currency || 'VNĐ';
+        openIosPromptModal({
+          title: '💱 Thêm đơn vị tiền tệ',
+          message: 'Nhập đơn vị tiền tệ khác (VD: USD, EUR, JPY):',
+          defaultValue: '',
+          placeholder: 'VD: USD',
+          confirmText: 'Lưu đơn vị',
+          onConfirm: async (custom) => {
+            if (custom && custom.trim()) {
+              const val = custom.trim();
+              form.currency = val;
+              if (val !== 'VNĐ' && !state.presets.currencies.includes(val)) {
+                state.presets.currencies.push(val);
+                await persistAll(true);
+                triggerImmediateSyncUp();
+              }
+            }
+            renderFormTabWorkspace(tabId);
           }
-        }
-        renderFormTabWorkspace(tabId);
+        });
       } else {
         form.currency = e.target.value;
         document.getElementById('f_amountWords').textContent = U.numberToVietnameseWords(form.amount, form.currency) || '';
@@ -3514,9 +3845,15 @@
     });
   }
 
-  async function saveCurrentEditorToHistory(tabId, actionLabel = 'Xuất báo cáo') {
+  async function saveCurrentEditorToHistory(tabId, actionLabel = 'Xuất báo cáo', exportFmt = null) {
     const ed = ensureEditor(tabId);
     const first = ed.forms[0] || createEmptyForm(tabId);
+    // Tự động lưu các lý do vừa nhập vào bộ nhớ gợi ý của đúng Tab đó
+    for (const f of ed.forms) {
+      if (f && f.reason && f.reason.trim().length >= 5) {
+        await autoRememberTabReason(tabId, f.reason.trim(), true);
+      }
+    }
     const m = String(first.dateMonth || (new Date().getMonth() + 1)).padStart(2, '0');
     const y = String(first.dateYear || new Date().getFullYear());
     const monthKey = `${m}/${y}`;
@@ -3566,6 +3903,13 @@
       attachments: finalAttachments,
       totalAmount,
       currency: first.currency || 'VNĐ',
+      exportFormats: (() => {
+        const prev = oldRec ? normalizeExportFormats(oldRec) : [];
+        if (exportFmt && ['docx', 'xlsx', 'pdf'].includes(exportFmt) && !prev.includes(exportFmt)) {
+          return [...prev, exportFmt];
+        }
+        return prev;
+      })(),
       updatedAt: Date.now()
     };
 
@@ -3605,7 +3949,19 @@
             const fmt = btn.dataset.fmt;
             closeModal();
             try {
-              const rec = existingRecord || await saveCurrentEditorToHistory(tabId, `Xuất ${fmt.toUpperCase()}`);
+              let rec = existingRecord;
+              if (!rec) {
+                rec = await saveCurrentEditorToHistory(tabId, `Xuất ${fmt.toUpperCase()}`, fmt);
+              } else {
+                const fmts = normalizeExportFormats(rec);
+                if (!fmts.includes(fmt)) {
+                  rec.exportFormats = [...fmts, fmt];
+                  rec.updatedAt = Date.now();
+                  await persistAll(true);
+                  renderHistoryPanel(tabId);
+                  triggerImmediateSyncUp();
+                }
+              }
               const sig = state.currentUser ? state.currentUser.signature : '';
               const atts = await hydrateAttachments(rec.attachments || []);
               const baseName = `${tabId}_${rec.unitShort}_${rec.monthKey.replace('/', '-')}`;
@@ -3652,7 +4008,13 @@
     };
 
     const q = U.normalizeText(state.historySearch[tabId] || '');
+    const fmtFilter = state.historyFormatFilter[tabId] || 'all';
     const items = getUserVisibleRecords(tabId).filter((r) => {
+      if (fmtFilter !== 'all') {
+        const fmts = normalizeExportFormats(r);
+        if (fmtFilter === 'saved' && fmts.length > 0) return false;
+        if (fmtFilter !== 'saved' && !fmts.includes(fmtFilter)) return false;
+      }
       if (!q) return true;
       const hay = U.normalizeText([
         r.monthKey, r.unitShort,
@@ -3680,6 +4042,15 @@
         <h3 class="card-title" style="font-size:16px;">🗂 ${titleMap[tabId]} (${items.length})</h3>
         <input class="input-ctl" id="historySearchInput" style="max-width:290px;" placeholder="🔍 Tìm nhanh theo tên, nội dung, số tiền..." value="${U.escapeHtml(state.historySearch[tabId] || '')}" />
       </div>
+      <div class="history-filter-bar">
+        ${[
+          { k: 'all', lbl: 'Tất cả' },
+          { k: 'docx', lbl: '📘 Word' },
+          { k: 'xlsx', lbl: '📗 Excel' },
+          { k: 'pdf', lbl: '📕 PDF' },
+          { k: 'saved', lbl: '💾 Chỉ lưu' }
+        ].map((f) => `<button type="button" class="history-filter-pill ${fmtFilter === f.k ? 'active' : ''}" data-hist-fmt="${f.k}">${f.lbl}</button>`).join('')}
+      </div>
       ${monthKeys.length === 0 ? `<div class="field-hint" style="padding:14px 0;">Chưa có lịch sử nào phù hợp.</div>` : ''}
       ${monthKeys.map((mk) => {
         const cKey = `${tabId}_${mk}`;
@@ -3700,7 +4071,7 @@
                   return `
                     <div class="history-item-card">
                       <div class="history-item-meta">
-                        <div class="history-item-title">${U.escapeHtml(f0.reason || '(Chưa ghi lý do)')}</div>
+                        <div class="history-item-title">${U.escapeHtml(f0.reason || '(Chưa ghi lý do)')}${renderExportFormatBadgesHtml(rec)}</div>
                         <div class="history-item-sub">
                           👤 ${U.escapeHtml(f0.fullName || '')} &nbsp;|&nbsp;
                           💰 <strong>${U.formatNumberVN(rec.totalAmount)} ${U.escapeHtml(rec.currency || 'VNĐ')}</strong> &nbsp;|&nbsp;
@@ -3735,6 +4106,13 @@
         if (re) { re.focus(); re.setSelectionRange(pos, pos); }
       };
     }
+
+    panel.querySelectorAll('[data-hist-fmt]').forEach((btn) => {
+      btn.onclick = () => {
+        state.historyFormatFilter[tabId] = btn.dataset.histFmt;
+        renderHistoryPanel(tabId);
+      };
+    });
 
     panel.querySelectorAll('[data-toggle-month]').forEach((el) => {
       el.onclick = () => {
@@ -3908,12 +4286,20 @@
             bindInner();
           };
           wrap.querySelector('#lecAddColBtn').onclick = () => {
-            const colName = prompt('Nhập tên cột mới:');
-            if (!colName || !colName.trim()) return;
-            tbl.columns.push(colName.trim());
-            tbl.rows.forEach((r) => r.push(''));
-            wrap.innerHTML = renderTableHtml();
-            bindInner();
+            openIosPromptModal({
+              title: '➕ Thêm cột mới',
+              message: 'Nhập tên cột mới cho bảng Giảng viên phí:',
+              defaultValue: '',
+              placeholder: 'VD: Số điện thoại, Ghi chú...',
+              confirmText: 'Thêm cột',
+              onConfirm: (colName) => {
+                if (!colName || !colName.trim()) return;
+                tbl.columns.push(colName.trim());
+                tbl.rows.forEach((r) => r.push(''));
+                wrap.innerHTML = renderTableHtml();
+                bindInner();
+              }
+            });
           };
           wrap.querySelector('#lecDelColBtn').onclick = async () => {
             if (tbl.columns.length <= 5) return showToast('Không thể xoá 5 cột mặc định', 'error');
@@ -4171,7 +4557,7 @@
                 return `
                   <div class="history-unit-sub">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;">
-                      <strong>Tháng ${String(item.month).padStart(2, '0')}/${yr} — ${(item.rows || []).length} dòng (${U.formatNumberVN(sum)} VNĐ) ${item.autoArchived ? '<span class="account-pill-badge">Tự động 23h</span>' : ''}</strong>
+                      <strong>Tháng ${String(item.month).padStart(2, '0')}/${yr} — ${(item.rows || []).length} dòng (${U.formatNumberVN(sum)} VNĐ) ${item.autoArchived ? '<span class="account-pill-badge">Tự động 23h</span>' : ''}${renderExportFormatBadgesHtml(item)}</strong>
                       <label class="ios-switch" title="Thu gọn / Mở rộng tháng">
                         <input type="checkbox" class="sched-m-toggle" data-mid="${item.id}" ${mOpen ? 'checked' : ''} />
                         <span class="ios-slider"></span>
@@ -4235,7 +4621,7 @@
         const field = inp.dataset.sf;
         state.schedRows[idx][field] = inp.value;
         if (field === 'day') {
-          const wd = U.getVietnameseWeekday(state.schedYear, state.schedMonth, inp.value);
+          const wd = SCHED.formatWeekdayForDayInput(state.schedYear, state.schedMonth, inp.value);
           state.schedRows[idx].weekday = wd;
           const wdInp = ws.querySelector(`[data-sr="${idx}"][data-sf="weekday"]`);
           if (wdInp) wdInp.value = wd;
@@ -4311,7 +4697,7 @@
     ws.querySelectorAll('[data-sh-dl]').forEach((b) => {
       b.onclick = () => {
         const item = state.schedules.find((s) => s.id === b.dataset.shDl);
-        if (item) openScheduleExportPopup(item.month, item.year, item.rows || []);
+        if (item) openScheduleExportPopup(item.month, item.year, item.rows || [], item.id);
       };
     });
     ws.querySelectorAll('[data-sh-del]').forEach((b) => {
@@ -4331,7 +4717,7 @@
     });
   }
 
-  function openScheduleExportPopup(month, year, rows) {
+  function openScheduleExportPopup(month, year, rows, histId = null) {
     openModal({
       title: `Xuất Lịch công tác Tháng ${String(month).padStart(2, '0')}/${year}`,
       size: 'modal-sm',
@@ -4348,6 +4734,19 @@
             const fmt = btn.dataset.sfmt;
             closeModal();
             try {
+              const histItem = histId
+                ? state.schedules.find((s) => s.id === histId)
+                : await archiveScheduleToHistory(month, year, rows, false);
+              if (histItem) {
+                const fmts = normalizeExportFormats(histItem);
+                if (!fmts.includes(fmt)) {
+                  histItem.exportFormats = [...fmts, fmt];
+                  histItem.updatedAt = Date.now();
+                  await persistAll(true);
+                  triggerImmediateSyncUp();
+                }
+                renderTab5Workspace();
+              }
               const base = `Lich_cong_tac_T${String(month).padStart(2, '0')}_${year}`;
               showToast(`Đang xuất file .${fmt}...`, 'info', 1800);
               if (fmt === 'docx') await EXP.exportScheduleToDocx(month, year, rows, base);
@@ -5006,37 +5405,56 @@
     }
 
     root.querySelectorAll('[data-mem-rename]').forEach((b) => {
-      b.onclick = async () => {
+      b.onclick = () => {
         const m = state.users.find((x) => x.id === b.dataset.memRename);
         if (!m) return;
-        const nv = prompt('Nhập tên hiển thị mới:', m.displayName);
-        if (nv && nv.trim()) {
-          m.displayName = nv.trim();
-          m.updatedAt = Date.now();
-          await persistAll(true);
-          if (SYNC.getActiveScriptEndpoint() && SYNC.isDeviceSyncedForUser(u.id)) await SYNC.syncUp(u, buildSyncPayload, true);
-          openSettingsModal();
-        }
+        openIosPromptModal({
+          title: '✏️ Đổi tên thành viên',
+          message: `Nhập tên hiển thị mới cho tài khoản "${m.displayName}":`,
+          defaultValue: m.displayName,
+          placeholder: 'Nhập tên hiển thị...',
+          confirmText: 'Lưu tên mới',
+          onConfirm: async (nv) => {
+            if (nv && nv.trim()) {
+              m.displayName = nv.trim();
+              m.updatedAt = Date.now();
+              await persistAll(true);
+              if (SYNC.getActiveScriptEndpoint() && SYNC.isDeviceSyncedForUser(u.id)) await SYNC.syncUp(u, buildSyncPayload, true);
+              openSettingsModal();
+              showToast('Đã đổi tên hiển thị thành viên!', 'success');
+            }
+          }
+        });
       };
     });
     root.querySelectorAll('[data-mem-pin]').forEach((b) => {
-      b.onclick = async () => {
+      b.onclick = () => {
         const m = state.users.find((x) => x.id === b.dataset.memPin);
         if (!m) return;
-        const np = prompt(`Nhập mật khẩu mới (6–12 số) cho ${m.displayName}:`);
-        if (!np) return;
-        if (!/^\d{6,12}$/.test(np.trim())) return showToast('Mật khẩu phải gồm 6–12 chữ số!', 'error');
-        const salt = U.generateSalt();
-        m.pinSalt = salt;
-        m.pinHash = await U.hashPin(np.trim(), salt);
-        m.pinLen = np.trim().length;
-        m.failedAttempts = 0;
-        m.lockUntil = 0;
-        m.updatedAt = Date.now();
-        await persistAll(true);
-        if (SYNC.getActiveScriptEndpoint() && SYNC.isDeviceSyncedForUser(u.id)) await SYNC.syncUp(u, buildSyncPayload, true);
-        showToast(`Đã đổi mật khẩu & mở khoá cho ${m.displayName}!`, 'success');
-        openSettingsModal();
+        openIosPromptModal({
+          title: '🔑 Đổi mật khẩu thành viên',
+          message: `Nhập mật khẩu mới (6–12 chữ số) cho ${m.displayName}:`,
+          defaultValue: '',
+          placeholder: 'VD: 123456',
+          inputType: 'password',
+          inputMode: 'numeric',
+          confirmText: 'Cập nhật mật khẩu',
+          onConfirm: async (np) => {
+            if (!np) return;
+            if (!/^\d{6,12}$/.test(np.trim())) return showToast('Mật khẩu phải gồm 6–12 chữ số!', 'error');
+            const salt = U.generateSalt();
+            m.pinSalt = salt;
+            m.pinHash = await U.hashPin(np.trim(), salt);
+            m.pinLen = np.trim().length;
+            m.failedAttempts = 0;
+            m.lockUntil = 0;
+            m.updatedAt = Date.now();
+            await persistAll(true);
+            if (SYNC.getActiveScriptEndpoint() && SYNC.isDeviceSyncedForUser(u.id)) await SYNC.syncUp(u, buildSyncPayload, true);
+            showToast(`Đã đổi mật khẩu & mở khoá cho ${m.displayName}!`, 'success');
+            openSettingsModal();
+          }
+        });
       };
     });
     root.querySelectorAll('[data-mem-del]').forEach((b) => {
@@ -5461,7 +5879,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.4.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.5.0').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

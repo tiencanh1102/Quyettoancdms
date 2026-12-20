@@ -296,28 +296,59 @@ window.AppUtils = (() => {
     if (!raw) return '';
 
     const found = [];
-    const seenNorm = new Set();
+    const foundNorms = [];
     const pushName = (cand, allow5 = false) => {
       const cleaned = cleanLecturerCandidate(cand, allow5);
       if (!cleaned) return;
       const key = normalizeText(cleaned);
-      if (!seenNorm.has(key)) {
-        seenNorm.add(key);
-        found.push(cleaned);
+      // Chống trùng lặp & chống lặp tên con khi tên giảng viên dài 5 chữ (VD: "Nguyễn Thị Kim Anh Huyền" vs "Nguyễn Thị Kim Anh")
+      for (let idx = 0; idx < foundNorms.length; idx++) {
+        const exKey = foundNorms[idx];
+        if (exKey === key) return;
+        // Nếu ứng viên mới là chuỗi con trọn từ của tên dài hơn đã nhận diện -> bỏ qua
+        if (exKey.startsWith(`${key} `) || exKey.endsWith(` ${key}`) || exKey.includes(` ${key} `)) {
+          return;
+        }
+        // Nếu tên mới dài hơn bao trùm tên ngắn đã có -> thay thế tên ngắn bằng tên đầy đủ hơn
+        if (key.startsWith(`${exKey} `) || key.endsWith(` ${exKey}`) || key.includes(` ${exKey} `)) {
+          found[idx] = cleaned;
+          foundNorms[idx] = key;
+          return;
+        }
       }
+      found.push(cleaned);
+      foundNorms.push(key);
     };
 
-    // 1. Tầng 1 (Ngữ cảnh): Bắt cụm 2–5 từ viết hoa ngay sau giảng viên, GV, thầy, cô, ông, bà, PGS.TS, GS.TS, TS., ThS., cho...
-    const capWord = '[A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ][a-zàáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]+';
-    const nameGroupRx = `(${capWord}(?:\\s+${capWord}){1,4})`;
-    const cueRx = new RegExp(
-      `(?:giảng\\s*viên|giang\\s*vien|\\bgv\\b|thầy|thay|cô|co|ông|ong|bà|ba|pgs\\.?\\s*ts\\.?|gs\\.?\\s*ts\\.?|ts\\.?|ths\\.?|chuyên\\s*gia|cho)\\s*[:\\-–]?\\s*${nameGroupRx}`,
-      'gi'
-    );
+    // 1. Tầng 1 (Ngữ cảnh): Tìm tiền tố (giảng viên, GV, thầy, cô, ông, bà, PGS.TS, GS.TS, TS., ThS., cho...) rồi đọc nghiêm ngặt 2–5 từ viết hoa Title Case (không bắt nhầm chữ thường như "và" hay viết tắt "ThS")
+    const cleanTok = (t) => t.replace(/^[^A-Za-zÀ-ỹĐđ]+|[^A-Za-zÀ-ỹĐđ]+$/g, '');
+    const cuePrefixRx = /(?:giảng\s*viên|giang\s*vien|\bgv\b|thầy|thay|cô|co|ông|ong|bà|ba|pgs\.?\s*ts\.?|gs\.?\s*ts\.?|ts\.?|ths\.?|chuyên\s*gia|cho)\s*[:\-–]?\s*/gi;
+    const degreeSkip = new Set(['pgs', 'gs', 'ts', 'ths', 'gv', 'thay', 'co', 'ong', 'ba']);
 
     let m;
-    while ((m = cueRx.exec(raw)) !== null) {
-      if (m[1]) pushName(m[1], true);
+    while ((m = cuePrefixRx.exec(raw)) !== null) {
+      const afterCue = raw.slice(cuePrefixRx.lastIndex);
+      // Cắt tại dấu câu phân tách (dấu phẩy, ngoặc, xuống dòng, dấu chấm phẩy)
+      const headSeg = afterCue.split(/[,;\n()[\]–—/|&]/)[0] || '';
+      const toks = headSeg.trim().split(/\s+/).filter(Boolean);
+      let idx = 0;
+      // Bỏ qua học hàm/học vị liền kề (VD: "GV: TS. Nguyễn Thành Trung")
+      while (idx < toks.length && degreeSkip.has(normalizeText(cleanTok(toks[idx])))) {
+        idx++;
+      }
+      const run = [];
+      while (idx < toks.length && run.length < 5) {
+        const w = cleanTok(toks[idx]);
+        if (isVietnameseCapitalWord(w)) {
+          run.push(w);
+          idx++;
+        } else {
+          break;
+        }
+      }
+      if (run.length >= 2) {
+        pushName(run.join(' '), true);
+      }
     }
 
     // 2. Tầng 2 (Cụm tên riêng viết hoa): Quét cụm 2–4 từ viết hoa liên tiếp khớp ~120 họ Việt Nam, loại trừ cơ quan/địa danh/hành chính
