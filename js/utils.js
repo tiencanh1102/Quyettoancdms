@@ -223,6 +223,154 @@ window.AppUtils = (() => {
     return text.length > 90 ? text.slice(0, 90).trim() + '...' : text;
   }
 
+
+  // ==================== V3.3: TỰ NHẬN DIỆN TÊN GIẢNG VIÊN VIẾT HOA TỪ MỤC LÝ DO THANH TOÁN ====================
+  const VN_SURNAMES = new Set([
+    'nguyen', 'tran', 'le', 'pham', 'hoang', 'huynh', 'phan', 'vu', 'vo', 'dang',
+    'bui', 'do', 'ho', 'ngo', 'duong', 'ly', 'cao', 'ta', 'mai', 'trinh', 'dao',
+    'doan', 'lam', 'phung', 'truong', 'dinh', 'luong', 'thai', 'chau', 'tong',
+    'quach', 'lai', 'chu', 'khong', 'kieu', 'vuong', 'tu', 'nghiem', 'than', 'ton',
+    'mac', 'diep', 'hua', 'ha', 'luu', 'la', 'tang', 'doan', 'ninh', 'van', 'trieu',
+    'que', 'thach', 'ma', 'dong', 'giap', 'bach', 'can', 'khuat', 'nguy', 'quynh',
+    'vi', 'nong', 'lo', 'cam', 'sam', 'au', 'bien', 'banh', 'cu', 'dam', 'khuong',
+    'luc', 'man', 'nhan', 'nham', 'on', 'su', 'tieu', 'to', 'uong', 'vong', 'yen',
+    'phuong', 'quang', 'quoc', 'ngoc', 'an', 'anh', 'bac', 'bao', 'chi', 'cong',
+    'duy', 'gia', 'hai', 'huy', 'khanh', 'kim', 'lien', 'minh', 'nam', 'nhu',
+    'oanh', 'phuc', 'son', 'tam', 'tan', 'thanh', 'thao', 'thien', 'thu', 'thuy',
+    'tien', 'trung', 'tuan', 'ung', 'xuan'
+  ]);
+
+  const NON_PERSON_WORDS = new Set([
+    'cong', 'ty', 'tap', 'doan', 'tong', 'trung', 'tam', 'dien', 'luc', 'chi', 'nhanh',
+    'ngan', 'hang', 'co', 'phan', 'trach', 'nhiem', 'huu', 'han', 'tnhh', 'mtv', 'viet',
+    'nam', 'ha', 'noi', 'bac', 'giang', 'ninh', 'da', 'nang', 'minh', 'sai', 'gon',
+    'hai', 'phong', 'quang', 'thanh', 'hoa', 'nghe', 'tinh', 'phu', 'tho', 'vinh', 'phuc',
+    'hung', 'yen', 'thai', 'binh', 'nguyen', 'khanh', 'nha', 'trang', 'can', 'hue',
+    'toan', 'giang', 'vien', 'day', 'chuyen', 'de', 'khoa', 'hoc', 'ky', 'nang', 'quan',
+    'lanh', 'dao', 'nghi', 'tac', 'phi', 'thu', 'lao', 'lop', 'dao', 'tao', 'boi', 'duong',
+    'tap', 'huan', 'cdms', 'amsct', 'evn', 'vnpt', 'datc', 'pvn', 'bidv', 'viettel',
+    'agribank', 'mobifone', 'mua', 'ban', 'no', 'thang', 'quy', 'dot', 'ngay', 'tai',
+    'so', 'ban', 'nganh', 'uy', 'nha', 'nuoc', 'bo', 'cuc', 'vu', 'vien', 'truong', 'dai',
+    'nha', 'may', 'nhiet', 'thuy', 'truyen', 'tai', 'mien', 'trung', 'tay', 'dong'
+  ]);
+
+  const NON_PERSON_BIGRAMS = new Set([
+    'cong ty', 'tap doan', 'tong cong', 'trung tam', 'dien luc', 'chi nhanh', 'ngan hang',
+    'co phan', 'viet nam', 'ha noi', 'bac giang', 'bac ninh', 'da nang', 'ho chi', 'chi minh',
+    'hai phong', 'quang ninh', 'thanh hoa', 'nghe an', 'ha tinh', 'phu tho', 'vinh phuc',
+    'hung yen', 'thai binh', 'thai nguyen', 'khanh hoa', 'nha trang', 'can tho', 'long bien',
+    'noi bai', 'ha dong', 'thanh toan', 'giang vien', 'giang day', 'chuyen de', 'khoa hoc',
+    'ky nang', 'quan ly', 'lanh dao', 'de nghi', 'cong tac', 'thu lao', 'dao tao', 'boi duong',
+    'tap huan', 'mua ban', 'ban no', 'phat trien', 'tu van', 'nang cao', 'nhan su', 'tai chinh',
+    'ke toan', 'kinh doanh', 'cham soc', 'khach hang', 'an toan', 'lao dong', 'ky thuat',
+    'van hanh', 'truyen tai', 'nha may', 'nhiet dien', 'thuy dien', 'dien tu', 'thong tin',
+    'vien thong', 'dau khi', 'xang dau', 'buu dien', 'van tai', 'xay dung', 'giao thong',
+    'thuong mai', 'dich vu', 'san xuat', 'dau tu', 'quy trinh', 'nghiep vu'
+  ]);
+
+  function isVietnameseCapitalWord(word) {
+    if (!word || word.length < 2) return false;
+    // Bắt đầu bằng chữ cái in hoa (kể cả tiếng Việt có dấu), không phải viết tắt toàn chữ hoa (CDMS, EVN, TNHH)
+    const first = word.charAt(0);
+    const rest = word.slice(1);
+    const isFirstUpper = first !== first.toLowerCase() && first === first.toUpperCase();
+    const isRestLower = rest === rest.toLowerCase() && /[a-zàáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]/.test(rest);
+    return isFirstUpper && isRestLower;
+  }
+
+  function cleanLecturerCandidate(rawPhrase) {
+    const words = String(rawPhrase || '').trim().split(/\s+/).filter(Boolean);
+    if (words.length < 2 || words.length > 5) return '';
+
+    // Bỏ từ dẫn đầu nếu vô tình lọt vào cụm viết hoa (VD: "Thanh toán ... Cho Nguyễn Thành Trung")
+    const leadStop = new Set(['thanh', 'toan', 'chi', 'tra', 'cho', 'cua', 'giang', 'vien', 'thay', 'co', 'ong', 'ba', 'gv', 'ts', 'ths', 'pgs', 'gs', 'lop', 'khoa', 'tai', 'ngay', 'thang']);
+    while (words.length >= 2 && leadStop.has(normalizeText(words[0]))) {
+      words.shift();
+    }
+    if (words.length < 2 || words.length > 4) return '';
+
+    // Loại bỏ nếu chứa cụm địa danh / cơ quan / thuật ngữ hành chính
+    const normWords = words.map((w) => normalizeText(w));
+    for (let i = 0; i < normWords.length - 1; i++) {
+      if (NON_PERSON_BIGRAMS.has(`${normWords[i]} ${normWords[i + 1]}`)) {
+        return '';
+      }
+    }
+    // Nếu toàn bộ các từ đều nằm trong nhóm phi-nhân-danh
+    if (normWords.every((w) => NON_PERSON_WORDS.has(w))) {
+      return '';
+    }
+    return words.join(' ');
+  }
+
+  function extractLecturerNameFromReason(reasonText) {
+    const raw = String(reasonText || '').trim();
+    if (!raw) return '';
+
+    const found = [];
+    const seenNorm = new Set();
+    const pushName = (cand) => {
+      const cleaned = cleanLecturerCandidate(cand);
+      if (!cleaned) return;
+      const key = normalizeText(cleaned);
+      if (!seenNorm.has(key)) {
+        seenNorm.add(key);
+        found.push(cleaned);
+      }
+    };
+
+    // 1. Tầng 1: Bắt tên ngay sau các tiền tố nhận diện giảng viên (GV, giảng viên, thầy, cô, TS., ThS., PGS.TS, GS.TS, ông, bà, cho)
+    const capWord = '[A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ][a-zàáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]+';
+    const nameGroupRx = `(${capWord}(?:\\s+${capWord}){1,3})`;
+    const cueRx = new RegExp(
+      `(?:giảng\\s*viên|giang\\s*vien|\\bgv\\b|thầy|thay|cô|co|ông|ong|bà|ba|pgs\\.?\\s*ts\\.?|gs\\.?\\s*ts\\.?|ts\\.?|ths\\.?|chuyên\\s*gia|cho)\\s*[:\\-–]?\\s*${nameGroupRx}`,
+      'gi'
+    );
+
+    let m;
+    while ((m = cueRx.exec(raw)) !== null) {
+      if (m[1]) pushName(m[1]);
+    }
+
+    // 2. Tầng 2: Quét tất cả cụm 2–4 từ Title Case viết hoa trong câu có chữ đầu là Họ Việt Nam
+    // Tách theo dấu câu / xuống dòng / gạch ngang / dấu ngoặc
+    const segments = raw.split(/[,;\n()[\]–—/|&]+|\s+-\s+|\s+và\s+/i);
+    for (const seg of segments) {
+      const tokens = seg.trim().split(/\s+/).filter(Boolean);
+      let i = 0;
+      while (i < tokens.length) {
+        // Làm sạch dấu chấm/phẩy cuối từ nếu có
+        const cleanTok = (t) => t.replace(/^[^A-Za-zÀ-ỹĐđ]+|[^A-Za-zÀ-ỹĐđ]+$/g, '');
+        const run = [];
+        let j = i;
+        while (j < tokens.length && run.length < 4) {
+          const w = cleanTok(tokens[j]);
+          if (isVietnameseCapitalWord(w)) {
+            run.push(w);
+            j++;
+          } else {
+            break;
+          }
+        }
+        if (run.length >= 2) {
+          // Kiểm tra nếu từ đầu (hoặc sau khi bỏ từ nối) thuộc danh sách Họ Việt Nam
+          const trimmed = cleanLecturerCandidate(run.join(' '));
+          if (trimmed) {
+            const firstWordNorm = normalizeText(trimmed.split(/\s+/)[0]);
+            if (VN_SURNAMES.has(firstWordNorm)) {
+              pushName(trimmed);
+            }
+          }
+          i = j;
+        } else {
+          i++;
+        }
+      }
+    }
+
+    return found.join(', ');
+  }
+
   const VN_PROVINCES = [
     'an giang', 'ba ria', 'vung tau', 'bac giang', 'bac kan', 'bac lieu', 'bac ninh',
     'ben tre', 'binh dinh', 'quy nhon', 'binh duong', 'binh phuoc', 'binh thuan', 'phan thiet',
@@ -735,6 +883,7 @@ window.AppUtils = (() => {
     getVietnameseWeekday,
     formatDateTimeVN,
     extractCourseName,
+    extractLecturerNameFromReason,
     evaluateLocationAgainstRules,
     computeAllowanceByLocation,
     resolveDestinationAllowance,

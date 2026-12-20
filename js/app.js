@@ -33,6 +33,8 @@
       reasons: [],
       currencies: [],
       signers: { director: [], accountant: [], treasurer: [], proposer: [] },
+      addedAt: {},
+      deletedPresets: {},
       personalPositions: null
     },
     editors: {},
@@ -200,6 +202,7 @@
       reason: '',
       courseName: '',
       lecturerName: '',
+      lecturerManual: false,
       tripMode: 'multi',
       fromDay: today.day,
       fromMonth: today.month,
@@ -294,11 +297,19 @@
       reasons: [],
       currencies: [],
       signers: { director: [], accountant: [], treasurer: [], proposer: [] },
+      addedAt: {},
+      deletedPresets: {},
       personalPositions: null
     };
     if (!state.presets.signers) {
       state.presets.signers = { director: [], accountant: [], treasurer: [], proposer: [] };
     }
+    if (!Array.isArray(state.presets.names)) state.presets.names = [];
+    if (!Array.isArray(state.presets.destinations)) state.presets.destinations = [];
+    if (!Array.isArray(state.presets.reasons)) state.presets.reasons = [];
+    if (!Array.isArray(state.presets.currencies)) state.presets.currencies = [];
+    if (!state.presets.addedAt) state.presets.addedAt = {};
+    if (!state.presets.deletedPresets) state.presets.deletedPresets = {};
   }
 
   async function persistAll(markSyncDirty = true) {
@@ -487,7 +498,39 @@
       state.allowanceRules = { ...CFG.DEFAULT_ALLOWANCE_RULES, ...data.allowanceRules };
     }
     if (data.presets && state.currentUser) {
-      state.presets = { ...state.presets, ...data.presets };
+      const lp = state.presets || {};
+      const rp = data.presets || {};
+      const delMap = { ...(lp.deletedPresets || {}), ...(rp.deletedPresets || {}) };
+      const addMap = { ...(rp.addedAt || {}), ...(lp.addedAt || {}) };
+
+      const mergePresetArr = (key, localArr, remoteArr) => {
+        const seen = new Set();
+        const out = [];
+        [...(localArr || []), ...(remoteArr || [])].forEach((item) => {
+          const val = String(item || '').trim();
+          if (!val || seen.has(val)) return;
+          const k = `${key}:${val}`;
+          const delTs = Number(delMap[k]) || 0;
+          const addTs = Number(addMap[k]) || 0;
+          if (delTs && delTs >= addTs) return;
+          seen.add(val);
+          out.push(val);
+        });
+        return out;
+      };
+
+      state.presets = {
+        ...lp,
+        ...rp,
+        names: mergePresetArr('names', lp.names, rp.names),
+        destinations: mergePresetArr('destinations', lp.destinations, rp.destinations),
+        reasons: mergePresetArr('reasons', lp.reasons, rp.reasons),
+        currencies: mergePresetArr('currencies', lp.currencies, rp.currencies),
+        defaultName: lp.defaultName !== undefined && lp.defaultName !== '' ? lp.defaultName : (rp.defaultName || ''),
+        signers: { ...(rp.signers || {}), ...(lp.signers || {}) },
+        addedAt: addMap,
+        deletedPresets: delMap
+      };
     }
     if (Array.isArray(data.audits) && isCurrentUserAdmin()) {
       const byId = new Map();
@@ -1596,6 +1639,7 @@
       title: '',
       customHeaderHtml,
       size: 'modal-a4-viewer',
+      backdropClass: 'viewer-modal-backdrop',
       bodyClass: 'a4-viewer-viewport',
       bodyHtml: `<div class="a4-viewer-stage" id="a4ViewerStage">${wrapPagesWithScaledShells(htmlPages)}</div>`,
       onMount: (root) => {
@@ -1702,7 +1746,7 @@
       true
     );
     openScaledA4Modal({
-      title: '✍️ Xem và Ký — Bấm vào ô trống dưới chức vụ để ký tay',
+      title: '✍️ Xem và Ký — Chạm ô trống dưới chức vụ để ký tay',
       htmlPages: html,
       tabId,
       interactive: true,
@@ -1742,6 +1786,117 @@
       const targetRect = target.getBoundingClientRect();
       const offsetTop = (targetRect.top - boxRect.top) + box.scrollTop - 12;
       box.scrollTo({ top: Math.max(0, offsetTop), behavior: 'smooth' });
+    });
+  }
+
+  // ==================== V3.3: TAB 2 LECTURER AUTO-DETECT BAR & PRESET HELPERS ====================
+  function getEffectiveTab2LecturerName(form) {
+    if (!form) return '';
+    if (form.lecturerManual) return (form.lecturerName || '').trim();
+    const detected = U.extractLecturerNameFromReason(form.reason || '');
+    if (detected) {
+      form.lecturerName = detected;
+      return detected;
+    }
+    const cur = (form.lecturerName || '').trim();
+    if (cur && U.normalizeText(cur) !== U.normalizeText(form.fullName || '')) {
+      return cur;
+    }
+    return '';
+  }
+
+  function renderTab2LecturerDetectBarHtml(form) {
+    const lecName = getEffectiveTab2LecturerName(form);
+    const hasName = !!lecName;
+    return `
+      <div class="lecturer-detect-bar ${hasName ? 'has-name' : ''}">
+        <div class="lecturer-detect-text">
+          👨‍🏫 Giảng viên (trích sang Tab 5): ${hasName
+            ? `<strong>${U.escapeHtml(lecName)}</strong>`
+            : `<span class="field-hint">Tự nhận diện tên viết hoa trong Lý do (VD: Nguyễn Thành Trung, Cao Lâm...)</span>`}
+        </div>
+        <div class="lecturer-detect-actions">
+          <button type="button" class="btn btn-xs btn-glass" id="editDetectedLecBtn" title="Sửa nhanh tên giảng viên">✏️ Sửa</button>
+          ${form.lecturerManual ? `<button type="button" class="btn btn-xs btn-glass" id="resetAutoLecBtn" title="Tự nhận diện lại từ Lý do">↻ Tự nhận</button>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  function bindTab2LecturerDetectEvents(tabId, form) {
+    const host = document.getElementById('tab2LecturerDetectHost');
+    if (!host) return;
+    const editBtn = host.querySelector('#editDetectedLecBtn');
+    if (editBtn) {
+      editBtn.onclick = () => {
+        const cur = getEffectiveTab2LecturerName(form);
+        const edited = prompt('Nhập tên giảng viên trích sang Lịch công tác (Tab 5):', cur);
+        if (edited === null) return;
+        form.lecturerName = edited.trim();
+        form.lecturerManual = !!form.lecturerName;
+        host.innerHTML = renderTab2LecturerDetectBarHtml(form);
+        bindTab2LecturerDetectEvents(tabId, form);
+      };
+    }
+    const resetBtn = host.querySelector('#resetAutoLecBtn');
+    if (resetBtn) {
+      resetBtn.onclick = () => {
+        form.lecturerManual = false;
+        form.lecturerName = U.extractLecturerNameFromReason(form.reason || '');
+        host.innerHTML = renderTab2LecturerDetectBarHtml(form);
+        bindTab2LecturerDetectEvents(tabId, form);
+      };
+    }
+  }
+
+  async function savePresetItem(key, rawVal, label) {
+    const val = String(rawVal || '').trim();
+    if (!val) {
+      showToast(`Vui lòng nhập ${label} trước khi lưu`, 'error');
+      return false;
+    }
+    if (!Array.isArray(state.presets[key])) state.presets[key] = [];
+    if (!state.presets.addedAt) state.presets.addedAt = {};
+    if (!state.presets.deletedPresets) state.presets.deletedPresets = {};
+
+    const now = Date.now();
+    state.presets.addedAt[`${key}:${val}`] = now;
+    delete state.presets.deletedPresets[`${key}:${val}`];
+
+    // Đưa lên đầu danh sách (không trùng lặp)
+    state.presets[key] = [val, ...state.presets[key].filter((x) => String(x).trim() !== val)];
+
+    await persistAll(true);
+    updatePresetCountBadges();
+    triggerImmediateSyncUp();
+    showToast(`Đã lưu ${label} vào danh sách (${state.presets[key].length})!`, 'success', 2200);
+    return true;
+  }
+
+  async function deletePresetItem(key, val) {
+    if (!Array.isArray(state.presets[key])) state.presets[key] = [];
+    if (!state.presets.deletedPresets) state.presets.deletedPresets = {};
+    state.presets[key] = state.presets[key].filter((i) => i !== val);
+    state.presets.deletedPresets[`${key}:${val}`] = Date.now();
+    if (key === 'names' && state.presets.defaultName === val) {
+      state.presets.defaultName = '';
+    }
+    await persistAll(true);
+    updatePresetCountBadges();
+    triggerImmediateSyncUp();
+  }
+
+  function updatePresetCountBadges() {
+    const map = [
+      ['nameListCountBadge', (state.presets.names || []).length],
+      ['destListCountBadge', (state.presets.destinations || []).length],
+      ['reasonListCountBadge', (state.presets.reasons || []).length]
+    ];
+    map.forEach(([id, cnt]) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = String(cnt);
+      el.classList.toggle('hidden', cnt === 0);
     });
   }
 
@@ -1924,7 +2079,7 @@
               <label class="field-label"><span class="field-label-1line">2. ${nameLabel}</span></label>
               <div class="input-with-btn">
                 <input class="input-ctl" id="f_fullName" placeholder="Nhập họ và tên..." value="${U.escapeHtml(form.fullName)}" />
-                <button type="button" class="list-pick-btn" id="openNameListBtn" title="Chọn từ danh sách họ tên đã lưu">${LIST_ICON_SVG}</button>
+                <button type="button" class="list-pick-btn" id="openNameListBtn" title="Chọn từ danh sách họ tên đã lưu">${LIST_ICON_SVG}<span id="nameListCountBadge" class="list-count-badge ${(state.presets.names || []).length ? '' : 'hidden'}">${(state.presets.names || []).length}</span></button>
                 <button type="button" class="btn btn-sm btn-glass" id="saveNamePresetBtn">💾 Lưu tên</button>
               </div>
             </div>
@@ -1939,12 +2094,7 @@
               <input class="input-ctl ${!isCustomRole ? 'hidden' : ''}" style="margin-top:6px;" id="f_customPosition" placeholder="Nhập chức vụ/chức danh..." value="${U.escapeHtml(CFG.ROLES_LIST.includes(form.position) ? form.customPosition : form.position)}" />
             </div>` : ''}
 
-            <!-- Tab 2: Tên giảng viên -->
-            ${tabId === 'tab2' ? `
-            <div class="field-group">
-              <label class="field-label"><span>Tên giảng viên (trích sang Lịch công tác)</span><span class="field-hint">Tự điền khi chọn từ bảng Giảng viên phí</span></label>
-              <input class="input-ctl" id="f_lecturerName" placeholder="VD: TS. Nguyễn Văn A..." value="${U.escapeHtml(form.lecturerName || '')}" />
-            </div>` : ''}
+
 
             <!-- Tab 3: 4. Nơi đến (icon danh sách popup + tự tra cứu địa chỉ áp định mức công tác phí) -->
             ${tabId === 'tab3' ? `
@@ -1952,7 +2102,7 @@
               <label class="field-label">4. Nơi đến</label>
               <div class="input-with-btn">
                 <input class="input-ctl" id="f_destination" placeholder="VD: Công ty Điện lực Bắc Giang / Công ty TNHH Mua bán nợ Việt Nam..." value="${U.escapeHtml(form.destination || '')}" />
-                <button type="button" class="list-pick-btn" id="openDestListBtn" title="Chọn từ danh sách nơi đến đã lưu">${LIST_ICON_SVG}</button>
+                <button type="button" class="list-pick-btn" id="openDestListBtn" title="Chọn từ danh sách nơi đến đã lưu">${LIST_ICON_SVG}<span id="destListCountBadge" class="list-count-badge ${(state.presets.destinations || []).length ? '' : 'hidden'}">${(state.presets.destinations || []).length}</span></button>
                 <button type="button" class="btn btn-sm btn-glass" id="saveDestBtn">💾 Lưu</button>
               </div>
               <div id="destAllowanceBannerHost">${renderDestAllowanceBannerHtml(form)}</div>
@@ -1964,11 +2114,12 @@
                 <span>${tabId === 'tab3' ? '5. ' : '3. '}${reasonLabel}</span>
                 ${tabId === 'tab3' ? `
                   <span style="display:inline-flex;gap:5px;align-items:center;">
-                    <button type="button" class="list-pick-btn" style="width:30px;height:30px;" id="openReasonListBtn" title="Chọn từ danh sách lý do đi công tác đã lưu">${LIST_ICON_SVG}</button>
+                    <button type="button" class="list-pick-btn" style="width:32px;height:32px;" id="openReasonListBtn" title="Chọn từ danh sách lý do đi công tác đã lưu">${LIST_ICON_SVG}<span id="reasonListCountBadge" class="list-count-badge ${(state.presets.reasons || []).length ? '' : 'hidden'}">${(state.presets.reasons || []).length}</span></button>
                     <button type="button" class="btn btn-xs btn-glass" id="saveReasonBtn">💾 Lưu lý do</button>
                   </span>` : ''}
               </label>
               <textarea class="textarea-ctl" id="f_reason" placeholder="Nhập ${reasonLabel.toLowerCase()}...">${U.escapeHtml(form.reason || '')}</textarea>
+              ${tabId === 'tab2' ? `<div id="tab2LecturerDetectHost">${renderTab2LecturerDetectBarHtml(form)}</div>` : ''}
             </div>
 
             <!-- Tab 3: 6. Thời gian công tác (Tự động thu gọn bằng Container Query khi mở rộng khung A4) -->
@@ -2123,7 +2274,10 @@
                 <span>View</span>
               </button>
             </div>
-            <span class="field-hint">${ed.forms.length} mẫu • ${ed.attachments.length} chứng từ</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span id="previewAutoSplitBadge" class="auto-split-pill ${TPL.hasAutoSplitPages(tabId, ed.forms, ed.layoutMode) ? '' : 'hidden'}">📄 Biểu mẫu dài — Tự tách 1 mẫu/trang</span>
+              <span class="field-hint">${ed.forms.length} mẫu • ${ed.attachments.length} chứng từ</span>
+            </div>
           </div>
           <div class="preview-scroll-box" id="liveA4PreviewBox"></div>
         </div>
@@ -2235,6 +2389,10 @@
       box.scrollTop = savedTop;
       bindPreviewSignatureClicks(box, tabId);
     }
+    const splitBadge = document.getElementById('previewAutoSplitBadge');
+    if (splitBadge) {
+      splitBadge.classList.toggle('hidden', !TPL.hasAutoSplitPages(tabId, ed.forms, ed.layoutMode));
+    }
     return html;
   }
 
@@ -2319,11 +2477,10 @@
       refreshLiveA4Preview(tabId);
     };
     document.getElementById('saveNamePresetBtn').onclick = async () => {
-      const val = (form.fullName || '').trim();
-      if (!val) return showToast('Vui lòng nhập họ tên trước khi lưu', 'error');
-      if (!state.presets.names.includes(val)) state.presets.names.unshift(val);
-      await persistAll(true);
-      showToast('Đã lưu họ tên vào danh sách chọn nhanh!', 'success');
+      const inp = document.getElementById('f_fullName');
+      const val = (inp ? inp.value : form.fullName || '').trim();
+      form.fullName = val;
+      await savePresetItem('names', val, 'họ tên');
     };
     document.getElementById('openNameListBtn').onclick = () => {
       openPresetPickerModal({
@@ -2340,12 +2497,11 @@
           state.presets.defaultName = checked ? nm : '';
           if (checked) { form.fullName = nm; form.signerProposer = nm; }
           await persistAll(true);
+          triggerImmediateSyncUp();
           refreshLiveA4Preview(tabId);
         },
         onDelete: async (nm) => {
-          state.presets.names = state.presets.names.filter((i) => i !== nm);
-          if (state.presets.defaultName === nm) state.presets.defaultName = '';
-          await persistAll(true);
+          await deletePresetItem('names', nm);
         }
       });
     };
@@ -2373,8 +2529,7 @@
       };
     }
 
-    const lecInp = document.getElementById('f_lecturerName');
-    if (lecInp) lecInp.oninput = (e) => { form.lecturerName = e.target.value; };
+    if (tabId === 'tab2') bindTab2LecturerDetectEvents(tabId, form);
 
     // 4. Destination (Tab 3) + List Picker Popup + Smart 2-layer address lookup
     const destInp = document.getElementById('f_destination');
@@ -2389,11 +2544,10 @@
     const saveDestBtn = document.getElementById('saveDestBtn');
     if (saveDestBtn) {
       saveDestBtn.onclick = async () => {
-        const val = (form.destination || '').trim();
-        if (!val) return showToast('Vui lòng nhập nơi đến trước khi lưu', 'error');
-        if (!state.presets.destinations.includes(val)) state.presets.destinations.unshift(val);
-        await persistAll(true);
-        showToast('Đã lưu nơi đến vào danh sách!', 'success');
+        const inp = document.getElementById('f_destination');
+        const val = (inp ? inp.value : form.destination || '').trim();
+        form.destination = val;
+        await savePresetItem('destinations', val, 'nơi đến');
       };
     }
     const openDestListBtn = document.getElementById('openDestListBtn');
@@ -2409,28 +2563,34 @@
             triggerDestinationLookup(tabId, form, true);
           },
           onDelete: async (d) => {
-            state.presets.destinations = state.presets.destinations.filter((i) => i !== d);
-            await persistAll(true);
+            await deletePresetItem('destinations', d);
           }
         });
       };
     }
 
-    // 5. Reason (silent course extraction for Tab 5) + List Picker Popup for Tab 3
+    // 5. Reason (tự trích xuất tên khóa + tự nhận diện tên giảng viên viết hoa ở Tab 2) + List Picker Popup cho Tab 3
     document.getElementById('f_reason').oninput = (e) => {
       form.reason = e.target.value;
       form.courseName = U.extractCourseName(form.reason);
+      if (tabId === 'tab2' && !form.lecturerManual) {
+        form.lecturerName = U.extractLecturerNameFromReason(form.reason);
+        const host = document.getElementById('tab2LecturerDetectHost');
+        if (host) {
+          host.innerHTML = renderTab2LecturerDetectBarHtml(form);
+          bindTab2LecturerDetectEvents(tabId, form);
+        }
+      }
       refreshLiveA4Preview(tabId);
     };
 
     const saveReasonBtn = document.getElementById('saveReasonBtn');
     if (saveReasonBtn) {
       saveReasonBtn.onclick = async () => {
-        const val = (form.reason || '').trim();
-        if (!val) return showToast('Vui lòng nhập lý do công tác trước khi lưu', 'error');
-        if (!state.presets.reasons.includes(val)) state.presets.reasons.unshift(val);
-        await persistAll(true);
-        showToast('Đã lưu lý do đi công tác!', 'success');
+        const inp = document.getElementById('f_reason');
+        const val = (inp ? inp.value : form.reason || '').trim();
+        form.reason = val;
+        await savePresetItem('reasons', val, 'lý do đi công tác');
       };
     }
     const openReasonListBtn = document.getElementById('openReasonListBtn');
@@ -2446,8 +2606,7 @@
             renderFormTabWorkspace(tabId);
           },
           onDelete: async (r) => {
-            state.presets.reasons = state.presets.reasons.filter((i) => i !== r);
-            await persistAll(true);
+            await deletePresetItem('reasons', r);
           }
         });
       };
@@ -3068,10 +3227,13 @@
               const row = tbl.rows[Number(btn.dataset.lecUse)];
               const ed = ensureEditor(tabId);
               const f = ed.forms[ed.activeFormIdx];
-              if (row[1]) f.lecturerName = row[1];
+              if (row[1]) {
+                f.lecturerName = row[1].trim();
+                f.lecturerManual = false;
+              }
               if (row[2]) f.amount = String(row[2]).replace(/[^\d]/g, '');
               if (row[3]) {
-                f.reason = `Thanh toán giảng viên phí chuyên đề: ${row[3]}${row[1] ? ` (GV: ${row[1]})` : ''}`;
+                f.reason = `Thanh toán giảng viên phí chuyên đề: ${row[3]}${row[1] ? ` - GV ${row[1].trim()}` : ''}`;
                 f.courseName = row[3];
               }
               closeModal();
@@ -4572,7 +4734,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.2.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.3.0').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

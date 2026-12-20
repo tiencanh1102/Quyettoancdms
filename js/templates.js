@@ -1,5 +1,6 @@
 window.DocTemplates = (() => {
   const esc = (s) => window.AppUtils.escapeHtml(s);
+  const MAX_HALF_PAGE_MM = 128; // Ngưỡng an toàn để 1 biểu mẫu nằm trọn nửa trang A4 (132mm khả dụng)
 
   function getUnitLines(form) {
     if (form.unitKey === 'OTHER') {
@@ -26,6 +27,117 @@ window.DocTemplates = (() => {
       return sigs.proposer || defaultProposerSig || '';
     }
     return sigs[slotKey] || '';
+  }
+
+  // V3.3: Ước lượng chiều cao thực tế (mm) của 1 biểu mẫu trên khổ giấy A4 (Times New Roman 12pt)
+  function estimateWrappedLines(text, charsPerLine = 74) {
+    const s = String(text || '').trim();
+    if (!s) return 1;
+    return s.split(/\r?\n/).reduce((sum, seg) => {
+      return sum + Math.max(1, Math.ceil(seg.length / charsPerLine));
+    }, 0);
+  }
+
+  function estimateFormHeightMm(tabId, form) {
+    if (!form) return 90;
+    const LINE_MM = 6.2;
+    let h = 21; // Đầu trang đơn vị + tiêu đề phiếu
+
+    const currency = form.currency || 'VNĐ';
+    const amountNum = window.AppUtils.formatNumberVN(form.amount);
+    const amountWords = window.AppUtils.numberToVietnameseWords(form.amount, currency);
+
+    if (tabId === 'tab3') {
+      h += estimateWrappedLines(`Họ và tên người nhận: ${form.fullName || ''}`, 76) * LINE_MM + 1.5;
+      h += estimateWrappedLines(`Chức danh: ${form.position || 'Chuyên viên đào tạo'}`, 76) * LINE_MM + 1.5;
+      h += estimateWrappedLines(`Nơi đến: ${form.destination || ''}`, 76) * LINE_MM + 1.5;
+      h += estimateWrappedLines(`Lý do đi công tác: ${form.reason || ''}`, 74) * LINE_MM + 1.8;
+      h += 1 * LINE_MM + 1.5; // Thời gian
+      h += 1 * LINE_MM + 1.5; // Số tiền (bằng số)
+      h += estimateWrappedLines(`Bằng chữ: ${amountWords}`, 74) * LINE_MM + 1.5;
+    } else if (tabId === 'tab4') {
+      h += estimateWrappedLines(`Họ và tên: ${form.fullName || ''}`, 76) * LINE_MM + 1.5;
+      h += estimateWrappedLines(`Lý do tạm ứng: ${form.reason || ''}`, 74) * LINE_MM + 1.8;
+      h += estimateWrappedLines(`Số tiền (bằng số): ${amountNum} ${currency}   Bằng chữ: ${amountWords}`, 74) * LINE_MM + 1.5;
+    } else {
+      h += estimateWrappedLines(`Họ và tên: ${form.fullName || ''}`, 76) * LINE_MM + 1.5;
+      h += estimateWrappedLines(`Chức vụ: ${form.position || 'Chuyên viên đào tạo'}`, 76) * LINE_MM + 1.5;
+      h += estimateWrappedLines(`Lý do thanh toán: ${form.reason || ''}`, 74) * LINE_MM + 1.8;
+      h += estimateWrappedLines(`Số tiền (Bằng số): ${amountNum} ${currency}   Bằng chữ: ${amountWords}`, 74) * LINE_MM + 1.5;
+    }
+
+    h += 8.5; // Dòng ngày tháng năm
+    h += 6.5; // Dòng chức danh ký
+    h += 23.5; // Vùng ký 88px (~23.3mm)
+    if (form.showSignerNames) h += 7.0; // Dòng tên người ký
+
+    return Math.round(h * 10) / 10;
+  }
+
+  // V3.3: Gom nhóm biểu mẫu thành từng trang A4 (dùng chung cho Xem trước, PDF, Word và Excel):
+  // - Chế độ 'one': mỗi biểu mẫu 1 trang riêng, không kẻ chia đôi.
+  // - Chế độ 'two':
+  //   + Nếu trang có 2 biểu mẫu VÀ cả 2 đều <= MAX_HALF_PAGE_MM -> ghép 2 mẫu chia đôi 50/50 + vẽ đường kẻ chia đôi ở giữa A4.
+  //   + Nếu biểu mẫu 1 (hoặc biểu mẫu 2) quá dài > MAX_HALF_PAGE_MM -> tự động tách thành mỗi biểu mẫu 1 trang riêng (autoSplit = true, không kẻ chia đôi).
+  //   + Nếu chỉ có 1 biểu mẫu trên trang -> không vẽ đường kẻ chia đôi.
+  function buildFormPageGroups(tabId, formsList = [], layoutMode = 'two') {
+    const groups = [];
+    if (!Array.isArray(formsList) || formsList.length === 0) return groups;
+
+    if (layoutMode === 'one') {
+      formsList.forEach((f, idx) => {
+        groups.push({ forms: [f], indices: [idx], mode: 'one', hasDivider: false, autoSplit: false });
+      });
+      return groups;
+    }
+
+    let i = 0;
+    while (i < formsList.length) {
+      const f1 = formsList[i];
+      const h1 = estimateFormHeightMm(tabId, f1);
+
+      if (i + 1 < formsList.length) {
+        const f2 = formsList[i + 1];
+        const h2 = estimateFormHeightMm(tabId, f2);
+
+        if (h1 <= MAX_HALF_PAGE_MM && h2 <= MAX_HALF_PAGE_MM) {
+          groups.push({
+            forms: [f1, f2],
+            indices: [i, i + 1],
+            mode: 'two',
+            hasDivider: true,
+            autoSplit: false
+          });
+          i += 2;
+        } else {
+          // Trường hợp biểu mẫu quá dài -> tách mỗi biểu mẫu 1 trang riêng (không vẽ đường kẻ chia đôi)
+          groups.push({
+            forms: [f1],
+            indices: [i],
+            mode: 'one',
+            hasDivider: false,
+            autoSplit: true
+          });
+          i += 1;
+        }
+      } else {
+        // Chỉ còn 1 biểu mẫu duy nhất trên trang -> KHÔNG vẽ đường kẻ chia đôi
+        groups.push({
+          forms: [f1],
+          indices: [i],
+          mode: 'one',
+          hasDivider: false,
+          autoSplit: h1 > MAX_HALF_PAGE_MM
+        });
+        i += 1;
+      }
+    }
+    return groups;
+  }
+
+  function hasAutoSplitPages(tabId, formsList = [], layoutMode = 'two') {
+    if (layoutMode !== 'two' || formsList.length < 2) return false;
+    return buildFormPageGroups(tabId, formsList, layoutMode).some((g) => g.autoSplit);
   }
 
   function renderUnitBlockHtml(lines) {
@@ -58,7 +170,7 @@ window.DocTemplates = (() => {
     return `<div class="${cls}"></div>`;
   }
 
-  // Tab 1 & Tab 2: GIẤY ĐỀ XUẤT THANH TOÁN (Bằng chữ thẳng, không nghiêng)
+  // Tab 1 & Tab 2: GIẤY ĐỀ XUẤT THANH TOÁN
   function renderPaymentProposalHtml(form, formIdx, defaultProposerSig, interactive) {
     const unitLines = getUnitLines(form);
     const amountNum = window.AppUtils.formatNumberVN(form.amount);
@@ -109,7 +221,7 @@ window.DocTemplates = (() => {
     `;
   }
 
-  // Tab 3: GIẤY BIÊN NHẬN NHẬN TIỀN CÔNG TÁC PHÍ (Bằng chữ thẳng)
+  // Tab 3: GIẤY BIÊN NHẬN NHẬN TIỀN CÔNG TÁC PHÍ
   function renderTravelReceiptHtml(form, formIdx, defaultProposerSig, interactive) {
     const unitLines = getUnitLines(form);
     const amountNum = window.AppUtils.formatNumberVN(form.amount);
@@ -169,7 +281,7 @@ window.DocTemplates = (() => {
     `;
   }
 
-  // Tab 4: GIẤY ĐỀ NGHỊ TẠM ỨNG (Bằng chữ thẳng)
+  // Tab 4: GIẤY ĐỀ NGHỊ TẠM ỨNG
   function renderAdvanceRequestHtml(form, formIdx, defaultProposerSig, interactive) {
     const unitLines = getUnitLines(form);
     const amountNum = window.AppUtils.formatNumberVN(form.amount);
@@ -289,17 +401,31 @@ window.DocTemplates = (() => {
   }
 
   function renderDocumentPagesHtml(tabId, formsList, layoutMode = 'two', defaultProposerSig = '', attachments = [], singleHalf = false, interactive = false) {
-    const pages = [];
-    const perPage = layoutMode === 'one' ? 1 : 2;
-    for (let i = 0; i < formsList.length; i += perPage) {
-      const slice = formsList.slice(i, i + perPage);
-      const inner = slice.map((f, idx) => `
-        <div class="a4-slot ${perPage === 2 ? 'slot-half' : 'slot-full'} ${idx === 1 ? 'slot-second' : ''}" data-preview-form-idx="${i + idx}">
-          ${renderSingleForm(tabId, f, i + idx, defaultProposerSig, interactive)}
+    const groups = buildFormPageGroups(tabId, formsList, layoutMode);
+    const pages = groups.map((g) => {
+      if (g.mode === 'two' && g.forms.length === 2) {
+        // Chia đôi chuẩn 50/50 tờ A4 + đường kẻ chia đôi nét đứt nằm chính giữa tờ giấy
+        return `
+          <div class="a4-page mode-two has-two-forms">
+            <div class="a4-slot slot-half slot-first" data-preview-form-idx="${g.indices[0]}">
+              ${renderSingleForm(tabId, g.forms[0], g.indices[0], defaultProposerSig, interactive)}
+            </div>
+            <div class="a4-cut-line"></div>
+            <div class="a4-slot slot-half slot-second" data-preview-form-idx="${g.indices[1]}">
+              ${renderSingleForm(tabId, g.forms[1], g.indices[1], defaultProposerSig, interactive)}
+            </div>
+          </div>
+        `;
+      }
+      // 1 biểu mẫu trên trang (do chọn 1 mẫu/trang, chỉ có 1 mẫu, hoặc tự tách do biểu mẫu quá dài) -> KHÔNG vẽ đường kẻ chia đôi
+      return `
+        <div class="a4-page mode-one ${g.autoSplit ? 'is-auto-split' : ''}">
+          <div class="a4-slot slot-full" data-preview-form-idx="${g.indices[0]}">
+            ${renderSingleForm(tabId, g.forms[0], g.indices[0], defaultProposerSig, interactive)}
+          </div>
         </div>
-      `).join(perPage === 2 && slice.length === 2 ? '<div class="a4-cut-line"></div>' : '');
-      pages.push(`<div class="a4-page ${perPage === 2 ? 'mode-two' : 'mode-one'}">${inner}</div>`);
-    }
+      `;
+    });
     const attHtml = renderAttachmentPagesHtml(attachments, singleHalf);
     return pages.join('') + attHtml;
   }
@@ -344,9 +470,13 @@ window.DocTemplates = (() => {
   }
 
   return {
+    MAX_HALF_PAGE_MM,
     getUnitLines,
     getUnitShortName,
     resolveSlotSignature,
+    estimateFormHeightMm,
+    buildFormPageGroups,
+    hasAutoSplitPages,
     renderDocumentPagesHtml,
     renderAttachmentPagesHtml,
     renderWorkScheduleHtml

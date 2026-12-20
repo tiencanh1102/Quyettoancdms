@@ -1,4 +1,25 @@
 window.ScheduleManager = (() => {
+  function resolveLecturerNameFromTab2Form(f) {
+    if (!f) return '';
+    const U = window.AppUtils;
+    // 1. Nếu người dùng đã chủ động sửa tay tên giảng viên trên thanh nhận diện
+    if (f.lecturerManual && (f.lecturerName || '').trim()) {
+      return f.lecturerName.trim();
+    }
+    // 2. Ưu tiên nhận diện tên giảng viên viết hoa từ mục Lý do thanh toán
+    const extracted = U.extractLecturerNameFromReason(f.reason || '');
+    if (extracted) return extracted;
+
+    // 3. Nếu đã chọn từ bảng Giảng viên phí (và KHÔNG trùng tên người đề nghị/người nhận f.fullName)
+    const savedLec = (f.lecturerName || '').trim();
+    const proposerNorm = U.normalizeText(f.fullName || '').trim();
+    if (savedLec && U.normalizeText(savedLec).trim() !== proposerNorm) {
+      return savedLec;
+    }
+    // Tuyệt đối không lấy f.fullName (tên chuyên viên) làm tên giảng viên!
+    return '';
+  }
+
   function buildRowsFromRecords(allRecords, month, year, allowanceRules = null) {
     const targetM = Number(month);
     const targetY = Number(year);
@@ -15,7 +36,7 @@ window.ScheduleManager = (() => {
         if (rm === targetM && ry === targetY) {
           lecturerEntries.push({
             day: Number(f.dateDay) || 0,
-            lecturer: (f.lecturerName || f.fullName || '').trim(),
+            lecturer: resolveLecturerNameFromTab2Form(f),
             course: (f.courseName || window.AppUtils.extractCourseName(f.reason)).trim(),
             legalEntity: window.DocTemplates.getUnitShortName(f),
             reasonNorm: window.AppUtils.normalizeText(f.reason || '')
@@ -68,7 +89,6 @@ window.ScheduleManager = (() => {
           || (matchedClass && matchedClass.legalEntity)
           || 'CDMS';
 
-        // Ưu tiên mức công tác phí đã tra cứu/chọn trên Tab 3, nếu chưa có thì tự tính từ định mức trong Cài đặt
         const allowance = f.detectedAllowance !== undefined && f.detectedAllowance !== null
           ? f.detectedAllowance
           : window.AppUtils.computeAllowanceByLocation(f.destination, allowanceRules);
@@ -132,6 +152,7 @@ window.ScheduleManager = (() => {
   }
 
   return {
+    resolveLecturerNameFromTab2Form,
     buildRowsFromRecords,
     shouldAutoArchiveNow
   };

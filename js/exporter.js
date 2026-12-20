@@ -98,7 +98,7 @@ window.DocExporter = (() => {
     }
     const {
       Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
-      WidthType, AlignmentType, BorderStyle, ImageRun, PageBreak, VerticalAlign
+      WidthType, AlignmentType, BorderStyle, ImageRun, PageBreak, VerticalAlign, HeightRule
     } = window.docx;
 
     const FONT = 'Times New Roman';
@@ -301,19 +301,56 @@ window.DocExporter = (() => {
     }
 
     const children = [];
-    const perPage = layoutMode === 'one' ? 1 : 2;
-    for (let i = 0; i < formsList.length; i++) {
-      if (i > 0 && i % perPage === 0) {
+    const pageGroups = window.DocTemplates.buildFormPageGroups(tabId, formsList, layoutMode);
+    const HALF_TWIPS = 7550; // ~133mm mỗi nửa trang A4 (tổng 2 nửa ~266mm vừa khít vùng in 271mm của tờ A4)
+    const DASHED_CENTER_BORDER = { style: BorderStyle.DASHED, size: 8, color: '64748B' };
+
+    for (let gIdx = 0; gIdx < pageGroups.length; gIdx++) {
+      const grp = pageGroups[gIdx];
+      if (gIdx > 0) {
         children.push(new Paragraph({ children: [new PageBreak()] }));
-      } else if (i > 0 && perPage === 2) {
-        children.push(new Paragraph({
-          spacing: { before: 240, after: 240 },
-          border: { bottom: { style: BorderStyle.DASHED, size: 6, color: '999999' } },
-          children: [new TextRun({ text: '' })]
-        }));
       }
-      const blocks = await buildFormBlocks(formsList[i]);
-      children.push(...blocks);
+
+      if (grp.mode === 'two' && grp.forms.length === 2) {
+        const blocksTop = await buildFormBlocks(grp.forms[0]);
+        const blocksBot = await buildFormBlocks(grp.forms[1]);
+        children.push(new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          borders: { ...NO_BORDERS, insideHorizontal: DASHED_CENTER_BORDER, insideVertical: NO_BORDERS.top },
+          rows: [
+            new TableRow({
+              cantSplit: true,
+              height: { value: HALF_TWIPS, rule: HeightRule.ATLEAST },
+              children: [
+                new TableCell({
+                  width: { size: 100, type: WidthType.PERCENTAGE },
+                  borders: { ...NO_BORDERS, bottom: DASHED_CENTER_BORDER },
+                  verticalAlign: VerticalAlign.TOP,
+                  margins: { top: 0, bottom: 180, left: 0, right: 0 },
+                  children: blocksTop
+                })
+              ]
+            }),
+            new TableRow({
+              cantSplit: true,
+              height: { value: HALF_TWIPS - 100, rule: HeightRule.ATLEAST },
+              children: [
+                new TableCell({
+                  width: { size: 100, type: WidthType.PERCENTAGE },
+                  borders: { ...NO_BORDERS, top: DASHED_CENTER_BORDER },
+                  verticalAlign: VerticalAlign.TOP,
+                  margins: { top: 220, bottom: 0, left: 0, right: 0 },
+                  children: blocksBot
+                })
+              ]
+            })
+          ]
+        }));
+      } else {
+        // 1 biểu mẫu/trang (hoặc tự tách do quá dài, hoặc trang chỉ có 1 mẫu) -> không vẽ đường kẻ chia đôi
+        const blocks = await buildFormBlocks(grp.forms[0]);
+        children.push(...blocks);
+      }
     }
 
     if (attachments && attachments.length > 0) {
@@ -501,9 +538,12 @@ window.DocExporter = (() => {
 
     let rowIdx = 1;
     const fontBase = { name: 'Times New Roman', size: 12 };
+    const pageGroups = window.DocTemplates.buildFormPageGroups(tabId, formsList, layoutMode);
 
-    formsList.forEach((form, fIndex) => {
-      if (fIndex > 0) rowIdx += 2;
+    function renderFormIntoSheet(form) {
+      const startRow = rowIdx;
+      let usedHeightPt = 0;
+
       const unitLines = window.DocTemplates.getUnitLines(form);
       const amountNum = window.AppUtils.formatNumberVN(form.amount);
       const currency = form.currency || 'VNĐ';
@@ -514,16 +554,18 @@ window.DocExporter = (() => {
 
       ws.mergeCells(`A${rowIdx}:B${rowIdx + 2}`);
       ws.getCell(`A${rowIdx}`).value = unitLines.join('\n').toUpperCase();
-      ws.getCell(`A${rowIdx}`).font = { ...fontBase, bold: true, size: 11 };
+      ws.getCell(`A${rowIdx}`).font = { ...fontBase, bold: true, size: 10.5 };
       ws.getCell(`A${rowIdx}`).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
 
       ws.mergeCells(`C${rowIdx}:D${rowIdx + 2}`);
       ws.getCell(`C${rowIdx}`).value = docTitle;
       ws.getCell(`C${rowIdx}`).font = { ...fontBase, bold: true, size: 14 };
       ws.getCell(`C${rowIdx}`).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-      ws.getRow(rowIdx).height = 20;
-      ws.getRow(rowIdx + 1).height = 20;
-      ws.getRow(rowIdx + 2).height = 20;
+      ws.getRow(rowIdx).height = 19;
+      ws.getRow(rowIdx + 1).height = 19;
+      ws.getRow(rowIdx + 2).height = 19;
+      ws.getRow(rowIdx + 3).height = 10;
+      usedHeightPt += 67;
       rowIdx += 4;
 
       const addMergedRow = (text, bold = false, italic = false) => {
@@ -532,7 +574,10 @@ window.DocExporter = (() => {
         cell.value = text;
         cell.font = { ...fontBase, bold, italic };
         cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
-        ws.getRow(rowIdx).height = 22;
+        const lines = Math.max(1, Math.ceil(String(text || '').length / 72));
+        const rh = Math.max(21, lines * 18);
+        ws.getRow(rowIdx).height = rh;
+        usedHeightPt += rh;
         rowIdx++;
       };
 
@@ -558,13 +603,18 @@ window.DocExporter = (() => {
         addMergedRow(`Số tiền (Bằng số): ${amountNum ? `${amountNum} ${currency}` : ''}   Bằng chữ: ${amountWords}`);
       }
 
+      ws.getRow(rowIdx).height = 8;
+      usedHeightPt += 8;
       rowIdx++;
+
       ws.mergeCells(`C${rowIdx}:D${rowIdx}`);
       ws.getCell(`C${rowIdx}`).value = tabId === 'tab3'
         ? `Hà Nội, ngày ${form.dateDay || '...'} tháng ${form.dateMonth || '...'} năm ${form.dateYear || '...'}`
         : `Ngày ${form.dateDay || '...'} tháng ${form.dateMonth || '...'} năm ${form.dateYear || '...'}`;
       ws.getCell(`C${rowIdx}`).font = { ...fontBase, italic: true };
       ws.getCell(`C${rowIdx}`).alignment = { horizontal: 'center' };
+      ws.getRow(rowIdx).height = 20;
+      usedHeightPt += 20;
       rowIdx++;
 
       const sigSlots = tabId === 'tab4'
@@ -580,6 +630,8 @@ window.DocExporter = (() => {
             { key: 'proposer', colLetter: 'D', colNum: 3, title: tabId === 'tab3' ? 'Người nhận' : 'Người đề nghị', name: form.signerProposer || form.fullName || '' }
           ];
 
+      ws.getRow(rowIdx).height = 20;
+      usedHeightPt += 20;
       sigSlots.forEach((slot) => {
         ws.getCell(`${slot.colLetter}${rowIdx}`).value = slot.title;
         ws.getCell(`${slot.colLetter}${rowIdx}`).font = { ...fontBase, bold: true };
@@ -587,18 +639,54 @@ window.DocExporter = (() => {
         const sigDataUrl = window.DocTemplates.resolveSlotSignature(form, slot.key, signatureDataUrl);
         if (sigDataUrl) {
           const imgId = wb.addImage({ base64: sigDataUrl, extension: 'png' });
-          ws.addImage(imgId, { tl: { col: slot.colNum + 0.12, row: rowIdx + 0.2 }, ext: { width: 120, height: 64 } });
+          ws.addImage(imgId, { tl: { col: slot.colNum + 0.12, row: rowIdx + 0.15 }, ext: { width: 120, height: 64 } });
         }
       });
 
+      for (let k = 1; k <= 4; k++) {
+        ws.getRow(rowIdx + k).height = 17;
+        usedHeightPt += 17;
+      }
       rowIdx += 5;
+
       if (form.showSignerNames) {
+        ws.getRow(rowIdx).height = 20;
+        usedHeightPt += 20;
         sigSlots.forEach((slot) => {
           ws.getCell(`${slot.colLetter}${rowIdx}`).value = slot.name;
           ws.getCell(`${slot.colLetter}${rowIdx}`).font = { ...fontBase, bold: true };
           ws.getCell(`${slot.colLetter}${rowIdx}`).alignment = { horizontal: 'center' };
         });
         rowIdx++;
+      }
+
+      return { startRow, endRow: rowIdx - 1, usedHeightPt };
+    }
+
+    const HALF_A4_PT = 386; // ~136mm nửa trang A4
+    pageGroups.forEach((grp, gIdx) => {
+      if (grp.mode === 'two' && grp.forms.length === 2) {
+        const topMeta = renderFormIntoSheet(grp.forms[0]);
+        // Bù khoảng trống để đường kẻ chia đôi nằm chính xác giữa khổ giấy A4
+        const remainPt = Math.max(12, HALF_A4_PT - topMeta.usedHeightPt);
+        ws.getRow(rowIdx).height = remainPt;
+        const dashedBorder = { bottom: { style: 'dashed', color: { argb: 'FF64748B' } } };
+        ['A', 'B', 'C', 'D'].forEach((col) => {
+          ws.getCell(`${col}${rowIdx}`).border = dashedBorder;
+        });
+        rowIdx++;
+
+        // Khoảng thở nhỏ dưới đường cắt rồi vẽ Biểu mẫu 2
+        ws.getRow(rowIdx).height = 14;
+        rowIdx++;
+        renderFormIntoSheet(grp.forms[1]);
+      } else {
+        // 1 biểu mẫu/trang (hoặc tự tách do quá dài) -> KHÔNG vẽ đường kẻ chia đôi
+        renderFormIntoSheet(grp.forms[0]);
+      }
+
+      if (gIdx < pageGroups.length - 1) {
+        ws.getRow(rowIdx - 1).addPageBreak();
       }
     });
 
