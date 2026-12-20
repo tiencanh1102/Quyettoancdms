@@ -223,29 +223,174 @@ window.AppUtils = (() => {
     return text.length > 90 ? text.slice(0, 90).trim() + '...' : text;
   }
 
-  function computeAllowanceByLocation(location) {
-    const raw = String(location || '').trim();
-    if (!raw) return '';
-    const norm = raw
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/đ/g, 'd');
+  const VN_PROVINCES = [
+    'an giang', 'ba ria', 'vung tau', 'bac giang', 'bac kan', 'bac lieu', 'bac ninh',
+    'ben tre', 'binh dinh', 'quy nhon', 'binh duong', 'binh phuoc', 'binh thuan', 'phan thiet',
+    'ca mau', 'can tho', 'cao bang', 'da nang', 'dak lak', 'buon ma thuot', 'dak nong',
+    'dien bien', 'dong nai', 'bien hoa', 'dong thap', 'gia lai', 'pleiku', 'ha giang',
+    'ha nam', 'phu ly', 'ha tinh', 'hai duong', 'hai phong', 'hau giang', 'hoa binh',
+    'hung yen', 'khanh hoa', 'nha trang', 'kien giang', 'phu quoc', 'rach gia', 'kon tum',
+    'lai chau', 'lam dong', 'da lat', 'lang son', 'lao cai', 'sa pa', 'long an',
+    'nam dinh', 'nghe an', 'tp vinh', 'thanh pho vinh', 'ninh binh', 'ninh thuan', 'phan rang',
+    'phu tho', 'viet tri', 'phu yen', 'tuy hoa', 'quang binh', 'dong hoi', 'quang nam', 'hoi an', 'tam ky',
+    'quang ngai', 'quang ninh', 'ha long', 'cam pha', 'mong cai', 'uong bi', 'quang tri', 'dong ha',
+    'soc trang', 'son la', 'tay ninh', 'thai binh', 'thai nguyen', 'thanh hoa', 'sam son',
+    'thua thien hue', 'tp hue', 'thanh pho hue', 'tien giang', 'my tho', 'tra vinh',
+    'tuyen quang', 'vinh long', 'vinh phuc', 'vinh yen', 'phuc yen', 'yen bai',
+    'ho chi minh', 'tp hcm', 'tp.hcm', 'tphcm', 'sai gon', 'thu duc'
+  ];
 
-    // 500.000: Đà Nẵng, Hồ Chí Minh, Khánh Hòa, Nha Trang
-    const tier500 = ['da nang', 'ho chi minh', 'tp hcm', 'tp.hcm', 'tphcm', 'sai gon', 'khanh hoa', 'nha trang'];
-    if (tier500.some((k) => norm.includes(k))) return '500.000';
+  const placeLookupCache = new Map();
 
-    // 150.000: Long Biên, Nội Bài, Hà Đông
-    const tier150 = ['long bien', 'noi bai', 'ha dong'];
-    if (tier150.some((k) => norm.includes(k))) return '150.000';
+  function splitKeywordList(csv) {
+    return String(csv || '')
+      .split(/[,;\n]+/)
+      .map((s) => normalizeText(s).trim())
+      .filter((s) => s.length >= 2);
+  }
 
-    // Hà Nội (nội thành còn lại) -> để trống
-    const hanoiKeys = ['ha noi', 'ba dinh', 'hoan kiem', 'tay ho', 'cau giay', 'dong da', 'hai ba trung', 'hoang mai', 'thanh xuan', 'nam tu liem', 'bac tu liem'];
-    if (hanoiKeys.some((k) => norm.includes(k))) return '';
+  function evaluateLocationAgainstRules(textToCheck, rulesObj) {
+    const rules = Object.assign(
+      {},
+      (window.APP_CONFIG && window.APP_CONFIG.DEFAULT_ALLOWANCE_RULES) || {},
+      rulesObj || {}
+    );
+    const norm = normalizeText(textToCheck || '').trim();
+    if (!norm) {
+      return { matched: false, tier: 'unknown', amount: '', label: '' };
+    }
 
-    // Các đơn vị tỉnh khác -> 200.000
-    return '200.000';
+    const farKeys = splitKeywordList(rules.farKeywords);
+    for (const k of farKeys) {
+      if (norm.includes(k)) {
+        return { matched: true, tier: 'far', amount: rules.farAmount || '500.000', label: `Đi xa (${k.toUpperCase()})` };
+      }
+    }
+
+    const nearKeys = splitKeywordList(rules.nearKeywords);
+    for (const k of nearKeys) {
+      if (norm.includes(k)) {
+        return { matched: true, tier: 'near', amount: rules.nearAmount || '150.000', label: `Ngoại thành / Vùng gần (${k.toUpperCase()})` };
+      }
+    }
+
+    const innerKeys = splitKeywordList(rules.innerKeywords);
+    for (const k of innerKeys) {
+      if (norm.includes(k)) {
+        return { matched: true, tier: 'inner', amount: rules.innerAmount || '', label: 'Hà Nội (không tính công tác phí)' };
+      }
+    }
+
+    for (const prov of VN_PROVINCES) {
+      if (norm.includes(prov)) {
+        return { matched: true, tier: 'province', amount: rules.provinceAmount || '200.000', label: `Tỉnh (${prov.toUpperCase()})` };
+      }
+    }
+
+    // Nhận diện từ khoá "tỉnh ..."
+    if (/\btinh\s+[a-z]{2,}/i.test(norm)) {
+      return { matched: true, tier: 'province', amount: rules.provinceAmount || '200.000', label: 'Đơn vị tỉnh' };
+    }
+
+    return { matched: false, tier: 'unknown', amount: '', label: '' };
+  }
+
+  function computeAllowanceByLocation(location, rulesObj) {
+    const res = evaluateLocationAgainstRules(location, rulesObj);
+    return res.matched ? res.amount : '';
+  }
+
+  // V3.1: Tra cứu 2 lớp (Offline trước -> nếu chưa rõ địa chỉ công ty thì gọi /api/lookup-place qua OpenStreetMap Nominatim)
+  // Nếu vẫn không tìm thấy địa chỉ -> trả về matched: false, amount: '' (để trống 0đ và hiện cảnh báo chọn nhanh)
+  async function resolveDestinationAllowance(rawLocation, rulesObj) {
+    const query = String(rawLocation || '').trim();
+    if (!query || query.length < 2) {
+      return { matched: false, tier: 'empty', amount: '', note: '', source: 'none' };
+    }
+
+    // Lớp 1: Kiểm tra ngay tức thì từ từ điển 63 tỉnh + Hà Nội + Tập đoàn/Cơ quan + cấu hình trong Cài đặt
+    const offline = evaluateLocationAgainstRules(query, rulesObj);
+    if (offline.matched) {
+      return {
+        matched: true,
+        tier: offline.tier,
+        amount: offline.amount,
+        note: offline.label,
+        source: 'offline'
+      };
+    }
+
+    // Kiểm tra bộ nhớ đệm tra cứu trong phiên
+    const cacheKey = normalizeText(query);
+    if (placeLookupCache.has(cacheKey)) {
+      const cached = placeLookupCache.get(cacheKey);
+      if (cached && cached.found) {
+        const evalCached = evaluateLocationAgainstRules(`${cached.district} ${cached.province} ${cached.displayName}`, rulesObj);
+        if (evalCached.matched) {
+          return {
+            matched: true,
+            tier: evalCached.tier,
+            amount: evalCached.amount,
+            note: `${cached.province || cached.displayName} (${evalCached.label})`,
+            source: 'online'
+          };
+        }
+      }
+      return { matched: false, tier: 'unknown', amount: '', note: 'Không tìm thấy địa chỉ trên bản đồ', source: 'online_miss' };
+    }
+
+    // Lớp 2: Tra cứu trực tuyến qua Cloudflare Function /api/lookup-place (fallback Nominatim nếu cần)
+    let lookupData = { found: false };
+    try {
+      const res = await fetch(`/api/lookup-place?q=${encodeURIComponent(query)}`, { cache: 'no-store' });
+      if (res.ok) {
+        const j = await res.json();
+        if (j && j.ok && j.found) lookupData = j;
+      }
+    } catch (_) {
+      try {
+        const r2 = await fetch(`https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=vn&limit=2&accept-language=vi&q=${encodeURIComponent(query)}`);
+        if (r2.ok) {
+          const arr = await r2.json();
+          if (Array.isArray(arr) && arr.length > 0) {
+            const top = arr[0];
+            const addr = top.address || {};
+            lookupData = {
+              found: true,
+              displayName: top.display_name || '',
+              province: addr.city || addr.state || addr.province || '',
+              district: addr.city_district || addr.suburb || addr.county || ''
+            };
+          }
+        }
+      } catch (__) {}
+    }
+
+    placeLookupCache.set(cacheKey, lookupData);
+
+    if (lookupData.found) {
+      const combined = `${lookupData.district || ''} ${lookupData.province || ''} ${lookupData.displayName || ''}`;
+      const evalOnline = evaluateLocationAgainstRules(combined, rulesObj);
+      if (evalOnline.matched) {
+        const shortLoc = [lookupData.district, lookupData.province].filter(Boolean).join(', ') || lookupData.displayName;
+        return {
+          matched: true,
+          tier: evalOnline.tier,
+          amount: evalOnline.amount,
+          note: `Địa chỉ: ${shortLoc}`,
+          source: 'online'
+        };
+      }
+    }
+
+    // Không tìm thấy trên bản đồ -> mặc định để Trống (0) + báo cho giao diện hiển thị thanh chọn nhanh!
+    return {
+      matched: false,
+      tier: 'unknown',
+      amount: '',
+      note: 'Chưa xác định được địa chỉ công ty trên bản đồ',
+      source: 'online_miss'
+    };
   }
 
   function normalizeText(str) {
@@ -557,7 +702,9 @@ window.AppUtils = (() => {
     getVietnameseWeekday,
     formatDateTimeVN,
     extractCourseName,
+    evaluateLocationAgainstRules,
     computeAllowanceByLocation,
+    resolveDestinationAllowance,
     normalizeText,
     detectDeviceAndIP,
     compressImageFile,

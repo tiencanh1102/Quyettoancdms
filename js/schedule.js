@@ -1,5 +1,5 @@
 window.ScheduleManager = (() => {
-  function buildRowsFromRecords(allRecords, month, year) {
+  function buildRowsFromRecords(allRecords, month, year, allowanceRules = null) {
     const targetM = Number(month);
     const targetY = Number(year);
 
@@ -7,7 +7,6 @@ window.ScheduleManager = (() => {
     const tab2Recs = allRecords.filter((r) => r.tabId === 'tab2');
     const tab3Recs = allRecords.filter((r) => r.tabId === 'tab3');
 
-    // Collect lecturer info from Tab 2 (indexed by date & normalized course/reason)
     const lecturerEntries = [];
     tab2Recs.forEach((rec) => {
       (rec.forms || []).forEach((f) => {
@@ -42,7 +41,6 @@ window.ScheduleManager = (() => {
 
     const rows = [];
 
-    // Primary extraction from Tab 3 (Công tác phí)
     tab3Recs.forEach((rec) => {
       (rec.forms || []).forEach((f) => {
         const fm = Number(f.fromMonth || f.dateMonth);
@@ -58,7 +56,6 @@ window.ScheduleManager = (() => {
         const courseFromTab3 = (f.courseName || window.AppUtils.extractCourseName(f.reason)).trim();
         const tab3Norm = window.AppUtils.normalizeText(courseFromTab3 || f.reason || '');
 
-        // Try matching a lecturer from Tab 2 by course keywords or day
         let matchedLec = lecturerEntries.find((le) => {
           if (le.course && tab3Norm && window.AppUtils.normalizeText(le.course).includes(tab3Norm.slice(0, 12))) return true;
           return le.day >= startDay && le.day <= safeEnd;
@@ -71,7 +68,10 @@ window.ScheduleManager = (() => {
           || (matchedClass && matchedClass.legalEntity)
           || 'CDMS';
 
-        const allowance = window.AppUtils.computeAllowanceByLocation(f.destination);
+        // Ưu tiên mức công tác phí đã tra cứu/chọn trên Tab 3, nếu chưa có thì tự tính từ định mức trong Cài đặt
+        const allowance = f.detectedAllowance !== undefined && f.detectedAllowance !== null
+          ? f.detectedAllowance
+          : window.AppUtils.computeAllowanceByLocation(f.destination, allowanceRules);
 
         for (let d = startDay; d <= safeEnd; d++) {
           rows.push({
@@ -89,7 +89,6 @@ window.ScheduleManager = (() => {
       });
     });
 
-    // Include Tab 2 / Tab 1 entries whose day wasn't covered in Tab 3
     const existingDays = new Set(rows.map((r) => Number(r.day)));
     lecturerEntries.forEach((le) => {
       if (le.day > 0 && !existingDays.has(le.day)) {
@@ -112,7 +111,6 @@ window.ScheduleManager = (() => {
     return rows;
   }
 
-  // Client fallback check for 23:00 on the last day of the month (primary runs on Apps Script Trigger)
   function shouldAutoArchiveNow(archivedKeysSet) {
     const now = new Date();
     const y = now.getFullYear();
@@ -120,11 +118,9 @@ window.ScheduleManager = (() => {
     const lastDay = new Date(y, m, 0).getDate();
     const currentKey = `${y}-${String(m).padStart(2, '0')}`;
 
-    // Check if today is last day and >= 23:00
     if (now.getDate() === lastDay && now.getHours() >= 23 && !archivedKeysSet.has(currentKey)) {
       return { month: m, year: y, key: currentKey };
     }
-    // Or check previous month if missed
     const prevDate = new Date(y, m - 2, 1);
     const py = prevDate.getFullYear();
     const pm = prevDate.getMonth() + 1;

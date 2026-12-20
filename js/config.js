@@ -1,5 +1,5 @@
 window.APP_CONFIG = {
-  APP_VERSION: '3.0.0',
+  APP_VERSION: '3.1.0',
   APP_NAME: 'Quyết toán & Theo dõi Đào tạo',
   SESSION_DURATION_MS: 8 * 60 * 60 * 1000, // 8 giờ
   LOCKOUT_DURATION_MS: 2 * 60 * 60 * 1000, // 2 giờ
@@ -35,6 +35,15 @@ window.APP_CONFIG = {
       treasurer: '',
       specialist: ''
     }
+  },
+  DEFAULT_ALLOWANCE_RULES: {
+    innerAmount: '',
+    innerKeywords: 'Hà Nội, Ba Đình, Hoàn Kiếm, Tây Hồ, Cầu Giấy, Đống Đa, Hai Bà Trưng, Hoàng Mai, Thanh Xuân, Nam Từ Liêm, Bắc Từ Liêm, Mỹ Đình, Nghĩa Đô, Đan Phượng, Hoài Đức, Thanh Trì, Mua bán nợ Việt Nam, DATC, EVN, Tập đoàn Điện lực Việt Nam, PetroVietnam, Tập đoàn Dầu khí, Viettel, VNPT, MobiFone, Agribank, Vietcombank Hội sở, BIDV Hội sở, VietinBank Hội sở',
+    nearAmount: '150.000',
+    nearKeywords: 'Long Biên, Nội Bài, Hà Đông, Gia Lâm, Đông Anh, Sóc Sơn, Mê Linh, Sơn Tây, Hòa Lạc, Thạch Thất',
+    provinceAmount: '200.000',
+    farAmount: '500.000',
+    farKeywords: 'Đà Nẵng, Hồ Chí Minh, TP.HCM, TPHCM, Sài Gòn, Khánh Hòa, Nha Trang, Cam Ranh, Phú Quốc, Cần Thơ, Vũng Tàu'
   },
   UNITS: {
     CDMS: {

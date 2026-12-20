@@ -21,6 +21,7 @@
       rows: []
     },
     positionsConfig: JSON.parse(JSON.stringify(CFG.DEFAULT_POSITIONS)),
+    allowanceRules: JSON.parse(JSON.stringify(CFG.DEFAULT_ALLOWANCE_RULES)),
     audits: [],
     pendingAudits: [],
     presets: {
@@ -43,9 +44,10 @@
     deviceInfo: { deviceName: 'Trình duyệt Web', ip: '', summary: 'Đang xác định...' },
     sessionTimer: null,
     versionTimer: null,
+    destLookupTimer: null,
     unreadAudits: 0,
     lastSeenAuditTs: Number(localStorage.getItem('qtdt_last_audit_ts') || 0),
-    settingsOpenSections: { members: false, positions: false, sync: false },
+    settingsOpenSections: { members: false, positions: false, allowance: false, sync: false },
     settingsPosTab: 'CDMS',
     editingRecordId: { tab1: null, tab2: null, tab3: null, tab4: null },
     splitLeftPct: Math.max(30, Math.min(72, Number(localStorage.getItem('qtdt_split_left_pct') || 52))),
@@ -53,14 +55,14 @@
   };
 
   // ==================== SVG ICONS ====================
+  const LIST_ICON_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>';
+
   const TAB_ICONS = {
-    receipt: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>',
-    // Tab 2: Người đàn ông đeo kính, cầm sổ
-    lecturer: '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="6.8" r="3.4"/><rect x="6.5" y="5.8" width="2.4" height="1.8" rx="0.6"/><rect x="10.1" y="5.8" width="2.4" height="1.8" rx="0.6"/><path d="M8.9 6.6h1.2"/><path d="M3.5 20.5v-1.2a4.6 4.6 0 0 1 4.6-4.6h2.8a4.2 4.2 0 0 1 2.5.8"/><rect x="14.2" y="10.2" width="6.8" height="9.4" rx="1.2"/><path d="M16.2 10.2v9.4"/><path d="M17.8 13.4h1.6"/><path d="M17.8 16h1.6"/></svg>',
-    // Tab 3: Người ngồi trên ô tô
-    car: '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.2" cy="8.2" r="1.5"/><path d="M7.2 12.2c.4-1.2 1.2-1.7 2-1.7s1.6.5 2 1.7"/><path d="M4.5 12.5 6.4 7.8A2 2 0 0 1 8.3 6.5h6.6a2 2 0 0 1 1.8 1.2l1.8 4.8"/><path d="M2.5 13.8a1.5 1.5 0 0 1 1.5-1.3h16a1.5 1.5 0 0 1 1.5 1.5v3a1 1 0 0 1-1 1h-1.5"/><path d="M2.5 13.8V17a1 1 0 0 0 1 1H5"/><path d="M9 18h6"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
-    wallet: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>',
-    calendar: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'
+    receipt: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>',
+    lecturer: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="6.8" r="3.4"/><rect x="6.5" y="5.8" width="2.4" height="1.8" rx="0.6"/><rect x="10.1" y="5.8" width="2.4" height="1.8" rx="0.6"/><path d="M8.9 6.6h1.2"/><path d="M3.5 20.5v-1.2a4.6 4.6 0 0 1 4.6-4.6h2.8a4.2 4.2 0 0 1 2.5.8"/><rect x="14.2" y="10.2" width="6.8" height="9.4" rx="1.2"/><path d="M16.2 10.2v9.4"/><path d="M17.8 13.4h1.6"/><path d="M17.8 16h1.6"/></svg>',
+    car: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.2" cy="8.2" r="1.5"/><path d="M7.2 12.2c.4-1.2 1.2-1.7 2-1.7s1.6.5 2 1.7"/><path d="M4.5 12.5 6.4 7.8A2 2 0 0 1 8.3 6.5h6.6a2 2 0 0 1 1.8 1.2l1.8 4.8"/><path d="M2.5 13.8a1.5 1.5 0 0 1 1.5-1.3h16a1.5 1.5 0 0 1 1.5 1.5v3a1 1 0 0 1-1 1h-1.5"/><path d="M2.5 13.8V17a1 1 0 0 0 1 1H5"/><path d="M9 18h6"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
+    wallet: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>',
+    calendar: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'
   };
 
   // ==================== TOAST & MODAL HELPERS ====================
@@ -97,18 +99,22 @@
     });
   }
 
-  function openModal({ title, bodyHtml, footerHtml = '', headerExtraHtml = '', size = '', bodyClass = '', backdropClass = '', onMount }) {
+  function openModal({ title, bodyHtml, footerHtml = '', headerExtraHtml = '', customHeaderHtml = '', size = '', bodyClass = '', backdropClass = '', onMount }) {
     const root = document.getElementById('modalRoot');
+    const headerBlock = customHeaderHtml
+      ? `<div class="modal-header">${customHeaderHtml}</div>`
+      : `<div class="modal-header">
+          <h3 class="modal-title">${U.escapeHtml(title)}</h3>
+          <div class="modal-header-actions">
+            ${headerExtraHtml}
+            <button type="button" class="modal-close" data-close-modal>&times;</button>
+          </div>
+        </div>`;
+
     root.innerHTML = `
       <div class="modal-backdrop ${backdropClass}" id="activeModalBackdrop">
         <div class="modal-box ${size}" id="activeModalBox">
-          <div class="modal-header">
-            <h3 class="modal-title">${U.escapeHtml(title)}</h3>
-            <div class="modal-header-actions">
-              ${headerExtraHtml}
-              <button type="button" class="modal-close" data-close-modal>&times;</button>
-            </div>
-          </div>
+          ${headerBlock}
           <div class="modal-body ${bodyClass}">${bodyHtml}</div>
           ${footerHtml ? `<div class="modal-footer">${footerHtml}</div>` : ''}
         </div>
@@ -139,7 +145,6 @@
   function getEffectivePositionsForUnit(unitKey) {
     const key = unitKey === 'AMSCT' ? 'AMSCT' : 'CDMS';
     const base = (state.positionsConfig && state.positionsConfig[key]) || {};
-    // Thành viên luôn dùng chức vụ & tên người ký cố định do Quản trị viên cấu hình
     return {
       director: base.director || '',
       deputyDirector: base.deputyDirector || '',
@@ -187,6 +192,9 @@
       position: 'Chuyên viên đào tạo',
       customPosition: '',
       destination: '',
+      detectedAllowance: null, // null = chưa kiểm tra; '' = 0đ; '150.000' / '200.000' / '500.000'
+      detectedAllowanceNote: '',
+      detectedAllowanceMatched: true,
       reason: '',
       courseName: '',
       lecturerName: '',
@@ -257,6 +265,11 @@
       };
     }
 
+    const savedAlw = await DB.get('allowanceRules', null);
+    if (savedAlw && typeof savedAlw === 'object') {
+      state.allowanceRules = { ...CFG.DEFAULT_ALLOWANCE_RULES, ...savedAlw };
+    }
+
     state.records = await DB.get('records', []);
     state.schedules = await DB.get('schedules', []);
     state.audits = await DB.get('audits', []);
@@ -291,6 +304,7 @@
     await DB.set('schedules', state.schedules);
     await DB.set('lecturerTable', state.lecturerTable);
     await DB.set('positionsConfig', state.positionsConfig);
+    await DB.set('allowanceRules', state.allowanceRules);
     await DB.set('audits', state.audits);
     if (state.currentUser) {
       await DB.set(`presets_${state.currentUser.id}`, state.presets);
@@ -355,9 +369,7 @@
       const localMap = new Map(state.users.map((u) => [u.id, u]));
       state.users = data.users.map((ru) => {
         const lu = localMap.get(ru.id);
-        if (lu && (lu.updatedAt || 0) > (ru.updatedAt || 0)) {
-          return lu;
-        }
+        if (lu && (lu.updatedAt || 0) > (ru.updatedAt || 0)) return lu;
         return ru;
       });
       if (state.currentUser) {
@@ -381,16 +393,17 @@
     if (Array.isArray(data.schedules)) {
       state.schedules = data.schedules;
     }
-    // Bảng Giảng viên phí dùng chung cho cả nhóm
     if (data.lecturerTable && Array.isArray(data.lecturerTable.columns)) {
       state.lecturerTable = data.lecturerTable;
     }
-    // Mục Chức vụ CDMS/AMSCT cố định từ Quản trị viên
     if (data.positionsConfig && (data.positionsConfig.CDMS || data.positionsConfig.AMSCT)) {
       state.positionsConfig = {
         CDMS: { ...CFG.DEFAULT_POSITIONS.CDMS, ...(data.positionsConfig.CDMS || {}) },
         AMSCT: { ...CFG.DEFAULT_POSITIONS.AMSCT, ...(data.positionsConfig.AMSCT || {}) }
       };
+    }
+    if (data.allowanceRules && typeof data.allowanceRules === 'object') {
+      state.allowanceRules = { ...CFG.DEFAULT_ALLOWANCE_RULES, ...data.allowanceRules };
     }
     if (data.presets && state.currentUser) {
       state.presets = { ...state.presets, ...data.presets };
@@ -426,6 +439,7 @@
       schedules: state.schedules,
       lecturerTable: state.lecturerTable,
       positionsConfig: isCurrentUserAdmin() ? state.positionsConfig : undefined,
+      allowanceRules: isCurrentUserAdmin() ? state.allowanceRules : undefined,
       presets: state.presets,
       newAudits
     };
@@ -586,6 +600,7 @@
     }
   }
 
+  // V3.1 FIXED: Tự động kéo đồng bộ chiều XUỐNG ngay cả trên thiết bị mới / đăng nhập lần đầu (vẫn khoá chặt chiều LÊN cho tới khi kéo xong 100%!)
   async function enterAppSession(user, isRestore = false) {
     state.currentUser = user;
     state.pinBuffer = '';
@@ -615,14 +630,17 @@
       });
     }
 
-    // Đảm bảo đã phát hiện Cloudflare Proxy (/api/sync) trước khi đánh giá trạng thái đồng bộ
+    // Luôn kiểm tra Cloudflare Secrets Proxy (/api/sync) ngay lập tức
     await SYNC.detectCloudflareProxy();
     const syncStatus = SYNC.evaluateInitialStatus(user);
-    if (syncStatus === 'synced') {
-      // Thiết bị đã từng đồng bộ -> tự động kéo dữ liệu về (Bảng GV phí chung + hồ sơ riêng của tài khoản)
-      SYNC.syncDown(user, mergeRemoteData);
+    if (syncStatus === 'needs_initial_pull' || syncStatus === 'synced') {
+      // Kéo dữ liệu từ máy chủ xuống ngay lập tức (khi đang needs_initial_pull, chiều đẩy LÊN bị khoá tuyệt đối!)
+      const wasFirstPull = (syncStatus === 'needs_initial_pull');
+      const ok = await SYNC.syncDown(user, mergeRemoteData);
+      if (ok && wasFirstPull) {
+        showToast('Đã tự động đồng bộ dữ liệu từ máy chủ & mở khoá đồng bộ 2 chiều!', 'success', 3200);
+      }
     }
-    // Nếu thiết bị mới (needs_initial_pull): khoá đồng bộ chiều lên, nhấp nháy nút "Bấm để đồng bộ" cho đến khi kéo về xong!
     SYNC.startAutoLoop(() => state.currentUser, mergeRemoteData, buildSyncPayload);
     checkClientAutoArchiveSchedule();
   }
@@ -743,7 +761,85 @@
     });
   }
 
-  // ==================== DIRECT TOUCH SIGNATURE POPUP (BLUE FOUNTAIN INK 0.5MM + PORTRAIT/LANDSCAPE) ====================
+  // ==================== V3.1 PRESET LIST PICKER POPUP (NAME / DESTINATION / REASON) ====================
+  function openPresetPickerModal({ title, items, emptyText, isNamePicker = false, onSelect, onDelete, onSetDefault }) {
+    function renderListHtml(filterQ = '') {
+      const nq = U.normalizeText(filterQ);
+      const filtered = items.filter((it) => !nq || U.normalizeText(it).includes(nq));
+      if (filtered.length === 0) {
+        return `<div class="field-hint" style="padding:18px 0;text-align:center;">${U.escapeHtml(emptyText)}</div>`;
+      }
+      return filtered.map((item) => `
+        <div class="picker-item-row" data-pick-val="${U.escapeHtml(item)}">
+          ${isNamePicker ? `
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--primary);font-weight:700;flex-shrink:0;" title="Đặt làm tên mặc định" data-stop-prop>
+              <input type="checkbox" class="picker-def-cb" data-def-val="${U.escapeHtml(item)}" ${state.presets.defaultName === item ? 'checked' : ''} /> Mặc định
+            </label>` : ''}
+          <span class="picker-item-text">${U.escapeHtml(item)}</span>
+          <button type="button" class="btn btn-xs btn-danger" data-del-val="${U.escapeHtml(item)}" title="Xoá khỏi danh sách">✕</button>
+        </div>
+      `).join('');
+    }
+
+    openModal({
+      title,
+      size: 'modal-sm',
+      bodyHtml: `
+        <div class="field-group" style="margin-bottom:10px;">
+          <input class="input-ctl" id="presetPickerSearch" placeholder="🔍 Tìm nhanh trong danh sách đã lưu..." />
+        </div>
+        <div id="presetPickerList" style="max-height:52vh;overflow-y:auto;">${renderListHtml('')}</div>
+      `,
+      footerHtml: `<button type="button" class="btn btn-glass btn-sm" data-close-modal>Đóng</button>`,
+      onMount: (root) => {
+        const searchInp = root.querySelector('#presetPickerSearch');
+        const listEl = root.querySelector('#presetPickerList');
+
+        function bindList() {
+          listEl.querySelectorAll('[data-stop-prop]').forEach((el) => {
+            el.onclick = (e) => e.stopPropagation();
+          });
+          listEl.querySelectorAll('.picker-item-row').forEach((row) => {
+            row.onclick = (e) => {
+              if (e.target.closest('button') || e.target.closest('input') || e.target.closest('label')) return;
+              const val = row.dataset.pickVal;
+              closeModal();
+              onSelect(val);
+            };
+          });
+          listEl.querySelectorAll('.picker-def-cb').forEach((cb) => {
+            cb.onchange = async (e) => {
+              e.stopPropagation();
+              if (typeof onSetDefault === 'function') {
+                await onSetDefault(cb.dataset.defVal, cb.checked);
+                listEl.innerHTML = renderListHtml(searchInp.value);
+                bindList();
+              }
+            };
+          });
+          listEl.querySelectorAll('[data-del-val]').forEach((btn) => {
+            btn.onclick = async (e) => {
+              e.stopPropagation();
+              const val = btn.dataset.delVal;
+              await onDelete(val);
+              const idx = items.indexOf(val);
+              if (idx >= 0) items.splice(idx, 1);
+              listEl.innerHTML = renderListHtml(searchInp.value);
+              bindList();
+            };
+          });
+        }
+
+        bindList();
+        searchInp.oninput = () => {
+          listEl.innerHTML = renderListHtml(searchInp.value);
+          bindList();
+        };
+      }
+    });
+  }
+
+  // ==================== V3.1 DIRECT TOUCH SIGNATURE POPUP (1-FINGER SIGN, 2-FINGER PINCH-ZOOM & PAN, BLUE INK 0.5MM) ====================
   function openDirectSignModal(tabId, formIdx, slotKey, slotLabel, onAfterSign) {
     const ed = ensureEditor(tabId);
     const form = ed.forms[formIdx];
@@ -754,45 +850,71 @@
     const existingSig = TPL.resolveSlotSignature(form, slotKey, defaultProposerSig);
     let isLandscape = false; // Mặc định màn hình dọc
     let strokes = [];
+    let padScale = 1;
+    let padTx = 0;
+    let padTy = 0;
 
     function renderSignModal() {
       const rotateBtnHtml = `
+        <button type="button" class="btn btn-xs btn-glass" id="sigResetViewBtn" title="Đưa khung ký về 100%">100%</button>
         <button type="button" class="btn btn-xs btn-glass" id="toggleSignOrientationBtn" title="Chuyển chế độ Dọc / Xoay ngang">
-          ${isLandscape ? '📱 Xoay dọc' : '🔄 Xoay ngang'}
+          ${isLandscape ? '📱 Dọc' : '🔄 Ngang'}
         </button>
       `;
 
       openModal({
-        title: `✍️ Ký trực tiếp: ${slotLabel}`,
+        title: `✍️ Ký: ${slotLabel}`,
         size: isLandscape ? 'modal-sign-landscape' : 'modal-sign-portrait',
         backdropClass: isLandscape ? 'sign-landscape-mode' : '',
         headerExtraHtml: rotateBtnHtml,
         bodyHtml: `
-          <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-            <span>Bút mực nước xanh • Độ mảnh <strong>0,5mm</strong></span>
-            ${existingSig ? `<span style="color:#059669;font-weight:700;">✓ Vị trí này đang có chữ ký</span>` : ''}
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:7px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:5px;">
+            <span>Mực xanh <strong>0,5mm</strong> • 1 ngón: Ký • 2 ngón: Zoom &amp; Di chuyển</span>
+            ${existingSig ? `<span style="color:#059669;font-weight:700;">✓ Đã có chữ ký</span>` : ''}
           </div>
           <div class="sig-pad-wrap ${isLandscape ? 'is-landscape' : 'is-portrait'}" id="directSigWrap">
-            <span class="sig-pad-badge">Mực xanh 0,5mm</span>
-            <canvas id="directSigCanvas" style="width:100%;height:100%;display:block;touch-action:none;"></canvas>
-            <div class="sig-pad-guide"></div>
+            <span class="sig-pad-badge" id="sigZoomBadge">100%</span>
+            <span class="sig-gesture-hint">2 ngón: phóng to / thu nhỏ / kéo</span>
+            <div class="sig-pad-inner" id="directSigInner">
+              <canvas id="directSigCanvas" style="width:100%;height:100%;display:block;touch-action:none;"></canvas>
+              <div class="sig-pad-guide"></div>
+            </div>
           </div>
           ${slotKey === 'proposer' ? `
-            <label style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;margin-top:9px;cursor:pointer;">
+            <label style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;margin-top:8px;cursor:pointer;">
               <input type="checkbox" id="saveAsDefaultSigCb" /> Lưu làm chữ ký mặc định cho các phiếu sau
             </label>` : ''}
         `,
         footerHtml: `
           <button type="button" class="btn btn-sm btn-glass" id="sigUndoBtn">↶ Hoàn tác</button>
-          <button type="button" class="btn btn-sm btn-glass" id="sigClearBtn">🧹 Xoá nét</button>
-          ${existingSig ? `<button type="button" class="btn btn-sm btn-danger" id="sigRemoveBtn">🗑 Gỡ chữ ký</button>` : ''}
-          <button type="button" class="btn btn-sm btn-primary" id="sigApplyBtn">✔ Áp dụng chữ ký</button>
+          <button type="button" class="btn btn-sm btn-glass" id="sigClearBtn">🧹 Xoá</button>
+          ${existingSig ? `<button type="button" class="btn btn-sm btn-danger" id="sigRemoveBtn">🗑 Gỡ</button>` : ''}
+          <button type="button" class="btn btn-sm btn-glass" data-close-modal>Huỷ</button>
+          <button type="button" class="btn btn-sm btn-primary" id="sigApplyBtn">✔ Áp dụng</button>
         `,
         onMount: (root) => {
           const wrap = root.querySelector('#directSigWrap');
+          const inner = root.querySelector('#directSigInner');
           const canvas = root.querySelector('#directSigCanvas');
+          const zoomBadge = root.querySelector('#sigZoomBadge');
           const ctx = canvas.getContext('2d');
           const DPR = Math.max(2.5, Math.min(3.5, window.devicePixelRatio || 2.5));
+
+          function applyPadTransform() {
+            const w = wrap.clientWidth || 380;
+            const h = wrap.clientHeight || 260;
+            const maxTx = Math.max(0, w * (padScale - 1));
+            const maxTy = Math.max(0, h * (padScale - 1));
+            if (padScale <= 1) {
+              padTx = 0;
+              padTy = 0;
+            } else {
+              padTx = Math.min(0, Math.max(-maxTx, padTx));
+              padTy = Math.min(0, Math.max(-maxTy, padTy));
+            }
+            inner.style.transform = `translate(${padTx}px, ${padTy}px) scale(${padScale})`;
+            if (zoomBadge) zoomBadge.textContent = `${Math.round(padScale * 100)}%`;
+          }
 
           function setupCanvasSize() {
             const w = wrap.clientWidth || (isLandscape ? 640 : 380);
@@ -800,6 +922,7 @@
             canvas.width = Math.round(w * DPR);
             canvas.height = Math.round(h * DPR);
             ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+            applyPadTransform();
             redrawAllStrokes();
           }
 
@@ -854,55 +977,153 @@
             strokes.forEach(drawStroke);
           }
 
-          function getNormalizedPoint(e) {
-            const rect = canvas.getBoundingClientRect();
-            const pt = e.touches && e.touches.length ? e.touches[0] : e;
+          // Map screen clientX/clientY into wrap local coordinates (accounting for rotated 90deg mobile landscape modal!)
+          function clientToWrapLocal(clientX, clientY) {
+            const rect = wrap.getBoundingClientRect();
             const rotatedMobile = isLandscape && window.innerWidth <= 720;
-            let nx, ny;
             if (rotatedMobile) {
-              nx = (pt.clientY - rect.top) / (rect.height || 1);
-              ny = 1 - (pt.clientX - rect.left) / (rect.width || 1);
-            } else {
-              nx = (pt.clientX - rect.left) / (rect.width || 1);
-              ny = (pt.clientY - rect.top) / (rect.height || 1);
+              return {
+                x: (clientY - rect.top) * ((wrap.clientWidth || 1) / (rect.height || 1)),
+                y: (rect.right - clientX) * ((wrap.clientHeight || 1) / (rect.width || 1))
+              };
             }
             return {
-              nx: Math.max(0, Math.min(1, nx)),
-              ny: Math.max(0, Math.min(1, ny)),
+              x: clientX - rect.left,
+              y: clientY - rect.top
+            };
+          }
+
+          function clientToCanvasNormalized(clientX, clientY) {
+            const local = clientToWrapLocal(clientX, clientY);
+            const w = wrap.clientWidth || 1;
+            const h = wrap.clientHeight || 1;
+            // Inverse of translate(padTx, padTy) scale(padScale)
+            const cx = (local.x - padTx) / padScale;
+            const cy = (local.y - padTy) / padScale;
+            return {
+              nx: Math.max(0, Math.min(1, cx / w)),
+              ny: Math.max(0, Math.min(1, cy / h)),
               t: performance.now()
             };
           }
 
+          // Multi-Touch State Machine:
+          // - 1 finger: Draw ink stroke
+          // - 2+ fingers: IMMEDIATELY LOCK drawing, cancel stray dot if stroke just started (<90ms), switch to pinch-zoom & pan!
+          const activePointers = new Map();
           let isDrawing = false;
+          let gestureLocked = false;
           let activeStroke = null;
+          let strokeStartedAt = 0;
+          let pinchStartDist = 0;
+          let pinchStartScale = 1;
+          let pinchStartMid = { x: 0, y: 0 };
+          let pinchStartTx = 0;
+          let pinchStartTy = 0;
 
-          function onDown(e) {
-            e.preventDefault();
-            isDrawing = true;
-            activeStroke = [getNormalizedPoint(e)];
-            strokes.push(activeStroke);
-            redrawAllStrokes();
-          }
-          function onMove(e) {
-            if (!isDrawing || !activeStroke) return;
-            e.preventDefault();
-            activeStroke.push(getNormalizedPoint(e));
-            redrawAllStrokes();
-          }
-          function onUp() {
-            isDrawing = false;
-            activeStroke = null;
+          function getTwoPointers() {
+            const vals = Array.from(activePointers.values());
+            return [vals[0], vals[1]];
           }
 
-          canvas.addEventListener('pointerdown', onDown, { passive: false });
-          canvas.addEventListener('pointermove', onMove, { passive: false });
-          window.addEventListener('pointerup', onUp);
-          canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+          function onPointerDown(e) {
+            e.preventDefault();
+            try { wrap.setPointerCapture(e.pointerId); } catch (_) {}
+            activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+            if (activePointers.size >= 2) {
+              // KHOÁ KÝ NGAY LẬP TỨC KHI CÓ TỪ 2 NGÓN TAY!
+              if (isDrawing && activeStroke) {
+                // Nếu nét mới chạm trong 120ms vừa qua do đặt ngón thứ 2 hơi lệch nhịp -> huỷ bỏ nét thừa đó
+                if (performance.now() - strokeStartedAt < 140 || activeStroke.length <= 4) {
+                  strokes.pop();
+                  redrawAllStrokes();
+                }
+              }
+              isDrawing = false;
+              activeStroke = null;
+              gestureLocked = true;
+
+              const [p1, p2] = getTwoPointers();
+              const l1 = clientToWrapLocal(p1.x, p1.y);
+              const l2 = clientToWrapLocal(p2.x, p2.y);
+              pinchStartDist = Math.max(10, Math.hypot(l2.x - l1.x, l2.y - l1.y));
+              pinchStartScale = padScale;
+              pinchStartMid = { x: (l1.x + l2.x) / 2, y: (l1.y + l2.y) / 2 };
+              pinchStartTx = padTx;
+              pinchStartTy = padTy;
+              return;
+            }
+
+            if (activePointers.size === 1 && !gestureLocked) {
+              isDrawing = true;
+              strokeStartedAt = performance.now();
+              activeStroke = [clientToCanvasNormalized(e.clientX, e.clientY)];
+              strokes.push(activeStroke);
+              redrawAllStrokes();
+            }
+          }
+
+          function onPointerMove(e) {
+            if (!activePointers.has(e.pointerId)) return;
+            e.preventDefault();
+            activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+            if (activePointers.size >= 2) {
+              // 2 ngón tay: thu nhỏ / phóng to + di chuyển vùng nhìn
+              const [p1, p2] = getTwoPointers();
+              const l1 = clientToWrapLocal(p1.x, p1.y);
+              const l2 = clientToWrapLocal(p2.x, p2.y);
+              const curDist = Math.max(10, Math.hypot(l2.x - l1.x, l2.y - l1.y));
+              const curMid = { x: (l1.x + l2.x) / 2, y: (l1.y + l2.y) / 2 };
+
+              const ratio = curDist / pinchStartDist;
+              const nextScale = Math.max(1.0, Math.min(3.5, pinchStartScale * ratio));
+
+              // Giữ điểm giữa 2 ngón bám mượt theo tay khi zoom & pan
+              const worldMidX = (pinchStartMid.x - pinchStartTx) / pinchStartScale;
+              const worldMidY = (pinchStartMid.y - pinchStartTy) / pinchStartScale;
+              padScale = nextScale;
+              padTx = curMid.x - worldMidX * padScale;
+              padTy = curMid.y - worldMidY * padScale;
+              applyPadTransform();
+              return;
+            }
+
+            if (isDrawing && !gestureLocked && activeStroke) {
+              activeStroke.push(clientToCanvasNormalized(e.clientX, e.clientY));
+              redrawAllStrokes();
+            }
+          }
+
+          function onPointerUpOrCancel(e) {
+            activePointers.delete(e.pointerId);
+            if (activePointers.size === 0) {
+              isDrawing = false;
+              activeStroke = null;
+              gestureLocked = false;
+            } else if (activePointers.size < 2) {
+              // Vẫn khoá ký cho đến khi nhấc hết cả 2 ngón tay khỏi màn hình
+              isDrawing = false;
+              activeStroke = null;
+            }
+          }
+
+          wrap.addEventListener('pointerdown', onPointerDown, { passive: false });
+          wrap.addEventListener('pointermove', onPointerMove, { passive: false });
+          wrap.addEventListener('pointerup', onPointerUpOrCancel);
+          wrap.addEventListener('pointercancel', onPointerUpOrCancel);
+          wrap.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
 
           requestAnimationFrame(setupCanvasSize);
 
+          root.querySelector('#sigResetViewBtn').onclick = () => {
+            padScale = 1; padTx = 0; padTy = 0;
+            applyPadTransform();
+          };
           root.querySelector('#toggleSignOrientationBtn').onclick = () => {
             isLandscape = !isLandscape;
+            padScale = 1; padTx = 0; padTy = 0;
             renderSignModal();
           };
           root.querySelector('#sigUndoBtn').onclick = () => { strokes.pop(); redrawAllStrokes(); };
@@ -975,9 +1196,9 @@
     return out.toDataURL('image/png');
   }
 
-  // ==================== V3: FULLSCREEN FLOATING A4 VIEWER MODAL (ZOOM + DIRECT CLICK/TOUCH TO SIGN) ====================
+  // ==================== V3.1 FULLSCREEN A4 VIEWER (2-ROW FIXED HEADER + 2-FINGER PINCH-ZOOM/PAN + CLICK-TO-SIGN) ====================
   function openFullA4ViewerModal(tabId) {
-    let viewerZoom = window.innerWidth <= 820 ? Math.max(0.42, (window.innerWidth - 36) / 794) : 1.0;
+    let viewerZoom = window.innerWidth <= 820 ? Math.max(0.44, Number(((window.innerWidth - 36) / 794).toFixed(2))) : 1.0;
 
     function renderViewer() {
       const ed = ensureEditor(tabId);
@@ -993,43 +1214,101 @@
       );
       const pctText = `${Math.round(viewerZoom * 100)}%`;
 
-      openModal({
-        title: '🔍 Xem phóng to khổ giấy A4 — Bấm ô ký để ký tay',
-        size: 'modal-a4-viewer',
-        bodyClass: 'a4-viewer-body',
-        headerExtraHtml: `
+      // V3.1: Hàng 1 tiêu đề 1 dòng duy nhất; Hàng 2 là thanh tỉ lệ + nút Xuất + nút Đóng luôn cố định dễ bấm!
+      const customHeaderHtml = `
+        <div class="viewer-head-row1">
+          <h3 class="viewer-head-title-1line">🔍 Xem phóng to khổ giấy A4 — Bấm ô ký để ký tay</h3>
+        </div>
+        <div class="viewer-head-row2">
           <div class="viewer-zoom-bar">
             <button type="button" class="btn btn-xs btn-glass" id="viewerZoomOutBtn" title="Thu nhỏ">−</button>
             <span class="viewer-zoom-label" id="viewerZoomLabel">${pctText}</span>
             <button type="button" class="btn btn-xs btn-glass" id="viewerZoomInBtn" title="Phóng to">+</button>
             <button type="button" class="btn btn-xs btn-glass" id="viewerZoomResetBtn" title="Tỷ lệ 100%">100%</button>
           </div>
-          <button type="button" class="btn btn-xs btn-primary" id="viewerQuickExportBtn">📤 Xuất</button>
-        `,
-        bodyHtml: html,
+          <div class="viewer-head-actions">
+            <button type="button" class="btn btn-xs btn-primary" id="viewerQuickExportBtn">📤 Xuất</button>
+            <button type="button" class="btn btn-xs btn-danger" data-close-modal>✕ Đóng</button>
+          </div>
+        </div>
+      `;
+
+      openModal({
+        title: '',
+        customHeaderHtml,
+        size: 'modal-a4-viewer',
+        bodyClass: 'a4-viewer-viewport',
+        bodyHtml: `<div class="a4-viewer-stage" id="a4ViewerStage">${html}</div>`,
         onMount: (root) => {
-          const bodyEl = root.querySelector('.a4-viewer-body');
-          bodyEl.style.setProperty('--viewer-zoom', String(viewerZoom));
+          const viewport = root.querySelector('.a4-viewer-viewport');
+          const stage = root.querySelector('#a4ViewerStage');
+          stage.style.setProperty('--viewer-zoom', String(viewerZoom));
 
           const updateZoom = (next) => {
-            viewerZoom = Math.max(0.35, Math.min(1.6, Number(next.toFixed(2))));
-            bodyEl.style.setProperty('--viewer-zoom', String(viewerZoom));
+            viewerZoom = Math.max(0.35, Math.min(2.2, Number(next.toFixed(2))));
+            stage.style.setProperty('--viewer-zoom', String(viewerZoom));
             const lbl = root.querySelector('#viewerZoomLabel');
             if (lbl) lbl.textContent = `${Math.round(viewerZoom * 100)}%`;
           };
 
           root.querySelector('#viewerZoomOutBtn').onclick = () => updateZoom(viewerZoom - 0.12);
           root.querySelector('#viewerZoomInBtn').onclick = () => updateZoom(viewerZoom + 0.12);
-          root.querySelector('#viewerZoomResetBtn').onclick = () => updateZoom(1.0);
+          root.querySelector('#viewerZoomResetBtn').onclick = () => updateZoom(window.innerWidth <= 820 ? Math.max(0.44, (window.innerWidth - 36) / 794) : 1.0);
           root.querySelector('#viewerQuickExportBtn').onclick = () => {
             closeModal();
             openExportPopup(tabId);
           };
 
-          // Bấm chuột hoặc chạm tay trực tiếp vào bất kỳ vị trí ký nào trong bản phóng to để ký ngay!
-          bindPreviewSignatureClicks(bodyEl, tabId, () => {
-            renderFormTabWorkspace(tabId);
-            renderViewer();
+          // 2-finger pinch-zoom & pan inside the A4 Viewer Viewport (1-finger tap opens direct sign popup without conflict!)
+          let pinchInitDist = 0;
+          let pinchInitZoom = viewerZoom;
+          let lastMid = null;
+          let suppressSignClickUntil = 0;
+
+          viewport.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 2) {
+              const t0 = e.touches[0], t1 = e.touches[1];
+              pinchInitDist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+              pinchInitZoom = viewerZoom;
+              lastMid = { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 };
+              suppressSignClickUntil = Date.now() + 500;
+            }
+          }, { passive: true });
+
+          viewport.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 2 && pinchInitDist > 0) {
+              e.preventDefault();
+              const t0 = e.touches[0], t1 = e.touches[1];
+              const dist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+              const mid = { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 };
+              updateZoom(pinchInitZoom * (dist / pinchInitDist));
+              if (lastMid) {
+                viewport.scrollLeft -= (mid.x - lastMid.x);
+                viewport.scrollTop -= (mid.y - lastMid.y);
+              }
+              lastMid = mid;
+              suppressSignClickUntil = Date.now() + 400;
+            }
+          }, { passive: false });
+
+          viewport.addEventListener('touchend', (e) => {
+            if (e.touches.length < 2) {
+              pinchInitDist = 0;
+              lastMid = null;
+            }
+          }, { passive: true });
+
+          stage.querySelectorAll('[data-sign-slot]').forEach((el) => {
+            el.onclick = () => {
+              if (Date.now() < suppressSignClickUntil) return;
+              const slotKey = el.dataset.signSlot;
+              const fIdx = Number(el.dataset.signFormIdx || 0);
+              const label = el.dataset.signLabel || slotKey;
+              openDirectSignModal(tabId, fIdx, slotKey, label, () => {
+                renderFormTabWorkspace(tabId);
+                renderViewer();
+              });
+            };
           });
         }
       });
@@ -1060,15 +1339,101 @@
     }
   }
 
-  // ==================== TABS 1–4 WORKSPACE (V3: INDEPENDENT FIXED PREVIEW + MIDDLE RESIZER + VIEW ICON) ====================
-  function renderFormTabWorkspace(tabId) {
+  function scrollPreviewToForm(formIdx) {
+    requestAnimationFrame(() => {
+      const box = document.getElementById('liveA4PreviewBox');
+      if (!box) return;
+      const target = box.querySelector(`[data-preview-form-idx="${formIdx}"]`);
+      if (!target) return;
+      const boxRect = box.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const offsetTop = (targetRect.top - boxRect.top) + box.scrollTop - 12;
+      box.scrollTo({ top: Math.max(0, offsetTop), behavior: 'smooth' });
+    });
+  }
+
+  // ==================== TAB 3 DESTINATION ALLOWANCE STATUS BANNER ====================
+  function renderDestAllowanceBannerHtml(form) {
+    if (!form || !form.destination || form.destination.trim().length < 2) return '';
+    const rules = state.allowanceRules || CFG.DEFAULT_ALLOWANCE_RULES;
+    const isWarn = form.detectedAllowanceMatched === false;
+    const curVal = form.detectedAllowance === null || form.detectedAllowance === undefined ? '' : form.detectedAllowance;
+    const displayFee = curVal ? `${curVal} VNĐ` : 'Không tính (0đ)';
+
+    const tiers = [
+      { val: '', label: 'Hà Nội / 0đ' },
+      { val: rules.nearAmount || '150.000', label: `${rules.nearAmount || '150.000'}đ` },
+      { val: rules.provinceAmount || '200.000', label: `${rules.provinceAmount || '200.000'}đ` },
+      { val: rules.farAmount || '500.000', label: `${rules.farAmount || '500.000'}đ` }
+    ];
+
+    return `
+      <div class="dest-allowance-bar ${isWarn ? 'is-warn' : ''}">
+        <div>
+          ${isWarn
+            ? `⚠️ <strong>${U.escapeHtml(form.detectedAllowanceNote || 'Chưa tìm thấy địa chỉ trên bản đồ')}</strong> — Đang để trống (0đ), chọn nhanh bên dưới:`
+            : `📍 <strong>${U.escapeHtml(form.detectedAllowanceNote || 'Đã nhận diện địa bàn')}</strong> → Công tác phí: <strong>${U.escapeHtml(displayFee)}</strong>`}
+        </div>
+        <div class="dest-allowance-quick">
+          ${tiers.map((t) => `<button type="button" class="dest-tier-btn ${curVal === t.val ? 'active' : ''}" data-set-dest-alw="${U.escapeHtml(t.val)}">${U.escapeHtml(t.label)}</button>`).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function triggerDestinationLookup(tabId, form, immediate = false) {
+    if (state.destLookupTimer) {
+      clearTimeout(state.destLookupTimer);
+      state.destLookupTimer = null;
+    }
+    const run = async () => {
+      const destText = (form.destination || '').trim();
+      const bannerHost = document.getElementById('destAllowanceBannerHost');
+      if (!destText || destText.length < 2) {
+        form.detectedAllowance = null;
+        form.detectedAllowanceNote = '';
+        form.detectedAllowanceMatched = true;
+        if (bannerHost) bannerHost.innerHTML = '';
+        return;
+      }
+      const res = await U.resolveDestinationAllowance(destText, state.allowanceRules);
+      // Đảm bảo người dùng chưa sửa sang nơi khác trong lúc chờ tra cứu
+      if ((form.destination || '').trim() !== destText) return;
+      form.detectedAllowance = res.amount;
+      form.detectedAllowanceNote = res.note;
+      form.detectedAllowanceMatched = res.matched;
+      if (bannerHost) {
+        bannerHost.innerHTML = renderDestAllowanceBannerHtml(form);
+        bindDestAllowanceButtons(tabId, form);
+      }
+    };
+    if (immediate) run();
+    else state.destLookupTimer = setTimeout(run, 580);
+  }
+
+  function bindDestAllowanceButtons(tabId, form) {
+    const host = document.getElementById('destAllowanceBannerHost');
+    if (!host) return;
+    host.querySelectorAll('[data-set-dest-alw]').forEach((btn) => {
+      btn.onclick = () => {
+        const val = btn.dataset.setDestAlw;
+        form.detectedAllowance = val;
+        form.detectedAllowanceMatched = true;
+        form.detectedAllowanceNote = val ? `Đã chọn thủ công mức ${val}đ` : 'Đã chọn thủ công: Không tính (0đ)';
+        host.innerHTML = renderDestAllowanceBannerHtml(form);
+        bindDestAllowanceButtons(tabId, form);
+      };
+    });
+  }
+
+  // ==================== TABS 1–4 WORKSPACE (V3.1 REFINED) ====================
+  function renderFormTabWorkspace(tabId, options = {}) {
     const ws = document.getElementById('mainWorkspace');
     const ed = ensureEditor(tabId);
     const form = ed.forms[ed.activeFormIdx] || ed.forms[0];
     const tabMeta = CFG.TABS.find((t) => t.id === tabId);
     const isAdmin = isCurrentUserAdmin();
 
-    // Thành viên luôn khoá cố định tên người ký (Giám đốc/Phó Giám đốc, Kế toán, Thủ quỹ) theo cấu hình Quản trị viên
     if (!isAdmin && form.showSignerNames) {
       applyPositionNamesToForm(form, true);
     }
@@ -1099,23 +1464,27 @@
           { key: 'proposer', label: tabId === 'tab3' ? 'Người nhận' : 'Người đề nghị' }
         ];
 
-    // Preserve left-pane scroll position across re-renders
+    // Preserve BOTH left pane and right preview scroll positions across re-renders!
     const prevLeftPane = document.getElementById('splitLeftPane');
-    const prevScrollTop = prevLeftPane ? prevLeftPane.scrollTop : 0;
+    const prevLeftScroll = prevLeftPane ? prevLeftPane.scrollTop : 0;
+    const prevRightBox = document.getElementById('liveA4PreviewBox');
+    const prevRightScroll = prevRightBox ? prevRightBox.scrollTop : 0;
+
+    const isCustomRole = !CFG.ROLES_LIST.includes(form.position) || form.position === 'Khác';
 
     ws.innerHTML = `
       <div class="tab-split-container" id="tabSplitContainer" style="--split-left-pct:${state.splitLeftPct}%;">
-        <!-- LEFT PANE (INDEPENDENT SCROLL: FORM + HISTORY) -->
+        <!-- LEFT PANE (INDEPENDENT SCROLL) -->
         <div class="split-left-pane" id="splitLeftPane">
           <div class="glass-panel workspace-card">
             <div class="card-header-bar">
               <h2 class="card-title">${TAB_ICONS[tabMeta.icon]} ${U.escapeHtml(tabMeta.name)}</h2>
-              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <div class="tab-tools-row">
                 <div class="seg-control" id="layoutModeSeg">
                   <button type="button" class="seg-btn ${ed.layoutMode === 'one' ? 'active' : ''}" data-layout="one">1 biểu mẫu/trang</button>
                   <button type="button" class="seg-btn ${ed.layoutMode === 'two' ? 'active' : ''}" data-layout="two">2 biểu mẫu/trang</button>
                 </div>
-                ${tabId === 'tab2' ? `<button type="button" class="btn btn-sm btn-warning" id="openLecturerPopupBtn">📋 Giảng viên phí (Nhóm)</button>` : ''}
+                ${tabId === 'tab2' ? `<button type="button" class="btn btn-sm btn-warning" id="openLecturerPopupBtn">📋 Giảng viên phí</button>` : ''}
               </div>
             </div>
 
@@ -1128,7 +1497,7 @@
               </div>
             </div>` : ''}
 
-            <!-- Batch Forms Strip -->
+            <!-- Batch Forms Strip (clicking scrolls A4 preview to that form!) -->
             <div class="form-batch-strip">
               ${ed.forms.map((f, idx) => `
                 <span class="batch-chip ${idx === ed.activeFormIdx ? 'active' : ''}" data-form-idx="${idx}">
@@ -1157,36 +1526,24 @@
               ` : ''}
             </div>
 
-            <!-- 2. Họ và tên + Lưu + Mặc định -->
+            <!-- 2. Họ và tên (1 dòng tiêu đề + icon danh sách popup thay cho dãy chip bên dưới) -->
             <div class="field-group">
-              <label class="field-label"><span>2. ${nameLabel}</span><span class="field-hint">Tích ô vuông để đặt làm tên mặc định</span></label>
+              <label class="field-label"><span class="field-label-1line">2. ${nameLabel}</span></label>
               <div class="input-with-btn">
                 <input class="input-ctl" id="f_fullName" placeholder="Nhập họ và tên..." value="${U.escapeHtml(form.fullName)}" />
+                <button type="button" class="list-pick-btn" id="openNameListBtn" title="Chọn từ danh sách họ tên đã lưu">${LIST_ICON_SVG}</button>
                 <button type="button" class="btn btn-sm btn-glass" id="saveNamePresetBtn">💾 Lưu tên</button>
               </div>
-              ${(state.presets.names || []).length ? `
-                <div class="preset-chips" id="namePresetChips">
-                  ${state.presets.names.map((nm) => `
-                    <span class="preset-chip" data-pick-name="${U.escapeHtml(nm)}">
-                      <input type="checkbox" class="default-name-cb" data-def-name="${U.escapeHtml(nm)}" ${state.presets.defaultName === nm ? 'checked' : ''} title="Đặt làm mặc định" />
-                      <span>${U.escapeHtml(nm)}</span>
-                      <span class="del-x" data-del-name="${U.escapeHtml(nm)}" title="Xoá khỏi danh sách">&times;</span>
-                    </span>
-                  `).join('')}
-                </div>
-              ` : ''}
             </div>
 
-            <!-- Chức vụ / Chức danh (Tabs 1, 2, 3) -->
+            <!-- 3. Chức danh / Chức vụ (rộng 100% bằng đúng ô Họ và tên) -->
             ${tabId !== 'tab4' ? `
             <div class="field-group">
               <label class="field-label">${tabId === 'tab3' ? '3. Chức danh' : 'Chức vụ'}</label>
-              <div class="form-row-2">
-                <select class="select-ctl" id="f_positionSelect">
-                  ${CFG.ROLES_LIST.map((r) => `<option value="${U.escapeHtml(r)}" ${(CFG.ROLES_LIST.includes(form.position) ? form.position : 'Khác') === r ? 'selected' : ''}>${U.escapeHtml(r)}</option>`).join('')}
-                </select>
-                <input class="input-ctl ${CFG.ROLES_LIST.includes(form.position) && form.position !== 'Khác' ? 'hidden' : ''}" id="f_customPosition" placeholder="Nhập chức vụ/chức danh..." value="${U.escapeHtml(CFG.ROLES_LIST.includes(form.position) ? form.customPosition : form.position)}" />
-              </div>
+              <select class="select-ctl" id="f_positionSelect">
+                ${CFG.ROLES_LIST.map((r) => `<option value="${U.escapeHtml(r)}" ${(CFG.ROLES_LIST.includes(form.position) ? form.position : 'Khác') === r ? 'selected' : ''}>${U.escapeHtml(r)}</option>`).join('')}
+              </select>
+              <input class="input-ctl ${!isCustomRole ? 'hidden' : ''}" style="margin-top:6px;" id="f_customPosition" placeholder="Nhập chức vụ/chức danh..." value="${U.escapeHtml(CFG.ROLES_LIST.includes(form.position) ? form.customPosition : form.position)}" />
             </div>` : ''}
 
             <!-- Tab 2: Tên giảng viên -->
@@ -1196,65 +1553,48 @@
               <input class="input-ctl" id="f_lecturerName" placeholder="VD: TS. Nguyễn Văn A..." value="${U.escapeHtml(form.lecturerName || '')}" />
             </div>` : ''}
 
-            <!-- Tab 3: Nơi đến -->
+            <!-- Tab 3: 4. Nơi đến (icon danh sách popup + tự tra cứu địa chỉ áp định mức công tác phí) -->
             ${tabId === 'tab3' ? `
             <div class="field-group">
               <label class="field-label">4. Nơi đến</label>
               <div class="input-with-btn">
-                <input class="input-ctl" id="f_destination" placeholder="VD: Hà Nội / Long Biên / Đà Nẵng / Bắc Ninh..." value="${U.escapeHtml(form.destination || '')}" />
+                <input class="input-ctl" id="f_destination" placeholder="VD: Công ty Điện lực Bắc Giang / Công ty TNHH Mua bán nợ Việt Nam..." value="${U.escapeHtml(form.destination || '')}" />
+                <button type="button" class="list-pick-btn" id="openDestListBtn" title="Chọn từ danh sách nơi đến đã lưu">${LIST_ICON_SVG}</button>
                 <button type="button" class="btn btn-sm btn-glass" id="saveDestBtn">💾 Lưu</button>
               </div>
-              ${(state.presets.destinations || []).length ? `
-                <div class="preset-chips">
-                  ${state.presets.destinations.map((d) => `
-                    <span class="preset-chip" data-pick-dest="${U.escapeHtml(d)}">
-                      <span>${U.escapeHtml(d)}</span>
-                      <span class="del-x" data-del-dest="${U.escapeHtml(d)}">&times;</span>
-                    </span>
-                  `).join('')}
-                </div>` : ''}
+              <div id="destAllowanceBannerHost">${renderDestAllowanceBannerHtml(form)}</div>
             </div>` : ''}
 
-            <!-- Lý do + Course Name Quick Confirm Chip -->
+            <!-- Lý do (icon danh sách popup cho Tab 3, ĐÃ XOÁ dòng "Tên khóa (Tab 5)" khỏi giao diện) -->
             <div class="field-group">
               <label class="field-label">
                 <span>${tabId === 'tab3' ? '5. ' : '3. '}${reasonLabel}</span>
-                ${tabId === 'tab3' ? `<button type="button" class="btn btn-xs btn-glass" id="saveReasonBtn">💾 Lưu lý do</button>` : ''}
+                ${tabId === 'tab3' ? `
+                  <span style="display:inline-flex;gap:5px;align-items:center;">
+                    <button type="button" class="list-pick-btn" style="width:30px;height:30px;" id="openReasonListBtn" title="Chọn từ danh sách lý do đi công tác đã lưu">${LIST_ICON_SVG}</button>
+                    <button type="button" class="btn btn-xs btn-glass" id="saveReasonBtn">💾 Lưu lý do</button>
+                  </span>` : ''}
               </label>
               <textarea class="textarea-ctl" id="f_reason" placeholder="Nhập ${reasonLabel.toLowerCase()}...">${U.escapeHtml(form.reason || '')}</textarea>
-              ${tabId === 'tab3' && (state.presets.reasons || []).length ? `
-                <div class="preset-chips">
-                  ${state.presets.reasons.map((r) => `
-                    <span class="preset-chip" data-pick-reason="${U.escapeHtml(r)}">
-                      <span>${U.escapeHtml(r.length > 36 ? r.slice(0, 36) + '...' : r)}</span>
-                      <span class="del-x" data-del-reason="${U.escapeHtml(r)}">&times;</span>
-                    </span>
-                  `).join('')}
-                </div>` : ''}
-              ${tabId !== 'tab4' ? `
-                <div class="course-chip-box">
-                  <label>🎓 Tên khóa (Tab 5):</label>
-                  <input id="f_courseName" placeholder="Tự trích xuất từ lý do (có thể sửa nhanh)..." value="${U.escapeHtml(form.courseName || U.extractCourseName(form.reason))}" />
-                </div>` : ''}
             </div>
 
-            <!-- Tab 3: Thời gian công tác -->
+            <!-- Tab 3: 6. Thời gian công tác (Tự động thu gọn bằng Container Query khi mở rộng khung A4) -->
             ${tabId === 'tab3' ? `
             <div class="field-group">
               <label class="field-label">6. Thời gian công tác</label>
-              <div class="${form.tripMode === 'multi' ? 'form-row-2' : ''}">
-                <div style="display:flex;gap:6px;align-items:center;">
-                  <span style="font-size:12.5px;font-weight:700;white-space:nowrap;">${form.tripMode === 'multi' ? 'Từ ngày:' : 'Ngày:'}</span>
-                  <button type="button" class="btn btn-sm btn-glass" id="pickFromDayBtn">📅 ${U.escapeHtml(form.fromDay)}</button>
-                  <input class="input-ctl" style="width:68px;text-align:center;" id="f_fromMonth" value="${U.escapeHtml(form.fromMonth)}" title="Tháng" />
-                  <input class="input-ctl" style="width:82px;text-align:center;" id="f_fromYear" value="${U.escapeHtml(form.fromYear)}" title="Năm" />
+              <div class="trip-time-grid ${form.tripMode === 'single' ? 'is-single' : ''}">
+                <div class="trip-time-row">
+                  <span class="trip-time-tag">${form.tripMode === 'multi' ? 'Từ ngày:' : 'Ngày:'}</span>
+                  <button type="button" class="btn btn-glass day-btn" id="pickFromDayBtn">📅 ${U.escapeHtml(form.fromDay)}</button>
+                  <input class="input-ctl m-inp" id="f_fromMonth" value="${U.escapeHtml(form.fromMonth)}" title="Tháng" />
+                  <input class="input-ctl y-inp" id="f_fromYear" value="${U.escapeHtml(form.fromYear)}" title="Năm" />
                 </div>
                 ${form.tripMode === 'multi' ? `
-                <div style="display:flex;gap:6px;align-items:center;">
-                  <span style="font-size:12.5px;font-weight:700;white-space:nowrap;">Đến ngày:</span>
-                  <button type="button" class="btn btn-sm btn-glass" id="pickToDayBtn">📅 ${U.escapeHtml(form.toDay)}</button>
-                  <input class="input-ctl" style="width:68px;text-align:center;" id="f_toMonth" value="${U.escapeHtml(form.toMonth)}" title="Tháng" />
-                  <input class="input-ctl" style="width:82px;text-align:center;" id="f_toYear" value="${U.escapeHtml(form.toYear)}" title="Năm" />
+                <div class="trip-time-row">
+                  <span class="trip-time-tag">Đến ngày:</span>
+                  <button type="button" class="btn btn-glass day-btn" id="pickToDayBtn">📅 ${U.escapeHtml(form.toDay)}</button>
+                  <input class="input-ctl m-inp" id="f_toMonth" value="${U.escapeHtml(form.toMonth)}" title="Tháng" />
+                  <input class="input-ctl y-inp" id="f_toYear" value="${U.escapeHtml(form.toYear)}" title="Năm" />
                 </div>` : ''}
               </div>
             </div>` : ''}
@@ -1271,6 +1611,7 @@
               </div>
             </div>
 
+            <!-- Bằng chữ thẳng (không nghiêng) -->
             <div class="field-group">
               <label class="field-label">Bằng chữ (Tự động theo quy tắc kế toán VN)</label>
               <div class="words-box" id="f_amountWords">${U.escapeHtml(amountWords || 'Nhập số tiền để tự động chuyển sang chữ...')}</div>
@@ -1286,7 +1627,7 @@
               </div>
             </div>
 
-            <!-- 6. Chức vụ & Tên người ký -->
+            <!-- 6. Chức vụ & Tên người ký (ĐÃ XOÁ nút "Lưu tên người ký") -->
             <div class="field-group">
               <div class="field-label">
                 <span>6. Chức vụ &amp; Tên người ký</span>
@@ -1303,19 +1644,14 @@
                 </div>` : ''}
               ${form.showSignerNames ? `
                 <div class="form-row-2" style="gap:8px;margin-top:6px;">
-                  ${tabId !== 'tab4' ? `<input class="input-ctl" id="f_signerDirector" placeholder="Tên ${form.directorRole}" value="${U.escapeHtml(form.signerDirector || '')}" list="dl_dir" ${!isAdmin ? 'readonly title="Cố định theo Quản trị viên"' : ''} />` : ''}
-                  <input class="input-ctl" id="f_signerAccountant" placeholder="Tên Kế toán" value="${U.escapeHtml(form.signerAccountant || '')}" list="dl_acc" ${!isAdmin ? 'readonly title="Cố định theo Quản trị viên"' : ''} />
-                  <input class="input-ctl" id="f_signerTreasurer" placeholder="Tên Thủ quỹ" value="${U.escapeHtml(form.signerTreasurer || '')}" list="dl_tre" ${!isAdmin ? 'readonly title="Cố định theo Quản trị viên"' : ''} />
-                  <input class="input-ctl" id="f_signerProposer" placeholder="Tên Người đề nghị" value="${U.escapeHtml(form.signerProposer || form.fullName || '')}" list="dl_pro" />
+                  ${tabId !== 'tab4' ? `<input class="input-ctl" id="f_signerDirector" placeholder="Tên ${form.directorRole}" value="${U.escapeHtml(form.signerDirector || '')}" ${!isAdmin ? 'readonly title="Cố định theo Quản trị viên"' : ''} />` : ''}
+                  <input class="input-ctl" id="f_signerAccountant" placeholder="Tên Kế toán" value="${U.escapeHtml(form.signerAccountant || '')}" ${!isAdmin ? 'readonly title="Cố định theo Quản trị viên"' : ''} />
+                  <input class="input-ctl" id="f_signerTreasurer" placeholder="Tên Thủ quỹ" value="${U.escapeHtml(form.signerTreasurer || '')}" ${!isAdmin ? 'readonly title="Cố định theo Quản trị viên"' : ''} />
+                  <input class="input-ctl" id="f_signerProposer" placeholder="Tên Người đề nghị" value="${U.escapeHtml(form.signerProposer || form.fullName || '')}" />
                 </div>
-                <datalist id="dl_dir">${(state.presets.signers.director || []).map((x) => `<option value="${U.escapeHtml(x)}">`).join('')}</datalist>
-                <datalist id="dl_acc">${(state.presets.signers.accountant || []).map((x) => `<option value="${U.escapeHtml(x)}">`).join('')}</datalist>
-                <datalist id="dl_tre">${(state.presets.signers.treasurer || []).map((x) => `<option value="${U.escapeHtml(x)}">`).join('')}</datalist>
-                <datalist id="dl_pro">${(state.presets.signers.proposer || []).map((x) => `<option value="${U.escapeHtml(x)}">`).join('')}</datalist>
                 ${isAdmin ? `
-                <div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                <div style="margin-top:6px;">
                   <button type="button" class="btn btn-xs btn-glass" id="fillFromPosCfgBtn">⚡ Nạp từ Cài đặt Chức vụ (${U.escapeHtml(form.unitKey === 'AMSCT' ? 'AMSCT' : 'CDMS')})</button>
-                  <button type="button" class="btn btn-xs btn-glass" id="saveSignersBtn">💾 Lưu tên người ký</button>
                 </div>` : `<div class="field-hint" style="margin-top:5px;">🔒 Chức vụ &amp; tên Giám đốc/Kế toán/Thủ quỹ được cố định theo thiết lập Quản trị viên.</div>`}
               ` : ''}
             </div>
@@ -1378,7 +1714,6 @@
             </div>
           </div>
 
-          <!-- HISTORY PANEL INSIDE LEFT SCROLLABLE PANE (NEVER SCROLLS THE RIGHT A4 PREVIEW!) -->
           <section class="glass-panel history-panel" id="historyPanelSection"></section>
         </div>
 
@@ -1402,15 +1737,18 @@
       </div>
     `;
 
-    // Restore left pane scroll smoothly
     const newLeftPane = document.getElementById('splitLeftPane');
-    if (newLeftPane && prevScrollTop > 0) newLeftPane.scrollTop = prevScrollTop;
+    if (newLeftPane && prevLeftScroll > 0) newLeftPane.scrollTop = prevLeftScroll;
 
     bindFormTabEvents(tabId);
     bindSplitResizer();
-    refreshLiveA4Preview(tabId);
+    refreshLiveA4Preview(tabId, prevRightScroll);
     attachA4ResizeObserver();
     renderHistoryPanel(tabId);
+
+    if (options.scrollPreviewToActive) {
+      scrollPreviewToForm(ed.activeFormIdx);
+    }
   }
 
   function bindSplitResizer() {
@@ -1484,7 +1822,8 @@
     });
   }
 
-  function refreshLiveA4Preview(tabId) {
+  // V3.1: Always preserve right-pane scrollTop so live edits never jump the preview!
+  function refreshLiveA4Preview(tabId, forcedScrollTop = null) {
     const ed = ensureEditor(tabId);
     const sig = state.currentUser ? state.currentUser.signature : '';
     const html = TPL.renderDocumentPagesHtml(
@@ -1498,7 +1837,9 @@
     );
     const box = document.getElementById('liveA4PreviewBox');
     if (box) {
+      const savedTop = forcedScrollTop !== null ? forcedScrollTop : box.scrollTop;
       box.innerHTML = html;
+      box.scrollTop = savedTop;
       bindPreviewSignatureClicks(box, tabId);
     }
     return html;
@@ -1512,7 +1853,7 @@
     if (viewBtn) viewBtn.onclick = () => openFullA4ViewerModal(tabId);
 
     document.querySelectorAll('#layoutModeSeg .seg-btn').forEach((b) => {
-      b.onclick = () => { ed.layoutMode = b.dataset.layout; renderFormTabWorkspace(tabId); };
+      b.onclick = () => { ed.layoutMode = b.dataset.layout; renderFormTabWorkspace(tabId, { scrollPreviewToActive: true }); };
     });
 
     document.querySelectorAll('#tripModeSeg .seg-btn').forEach((b) => {
@@ -1522,11 +1863,12 @@
     const lecBtn = document.getElementById('openLecturerPopupBtn');
     if (lecBtn) lecBtn.onclick = () => openLecturerFeeModal(tabId);
 
+    // V3.1: Clicking Biểu mẫu 1 / Biểu mẫu 2 auto-scrolls preview right to that form, then stays locked!
     document.querySelectorAll('[data-form-idx]').forEach((el) => {
       el.onclick = (e) => {
         if (e.target.closest('[data-del-form-idx]')) return;
         ed.activeFormIdx = Number(el.dataset.formIdx);
-        renderFormTabWorkspace(tabId);
+        renderFormTabWorkspace(tabId, { scrollPreviewToActive: true });
       };
     });
     document.querySelectorAll('[data-del-form-idx]').forEach((el) => {
@@ -1535,13 +1877,13 @@
         const idx = Number(el.dataset.delFormIdx);
         ed.forms.splice(idx, 1);
         ed.activeFormIdx = Math.max(0, Math.min(ed.activeFormIdx, ed.forms.length - 1));
-        renderFormTabWorkspace(tabId);
+        renderFormTabWorkspace(tabId, { scrollPreviewToActive: true });
       };
     });
     document.getElementById('addBatchFormBtn').onclick = () => {
       ed.forms.push(createEmptyForm(tabId));
       ed.activeFormIdx = ed.forms.length - 1;
-      renderFormTabWorkspace(tabId);
+      renderFormTabWorkspace(tabId, { scrollPreviewToActive: true });
       showToast(`Đã thêm Biểu mẫu ${ed.forms.length}`, 'success', 1500);
     };
 
@@ -1555,18 +1897,24 @@
       };
     }
 
-    document.getElementById('f_unitKey').onchange = (e) => {
-      form.unitKey = e.target.value;
+    // 1. Unit selector — immediately updates preview across ALL tabs (including Tab 1!)
+    const unitSel = document.getElementById('f_unitKey');
+    const handleUnitChange = () => {
+      form.unitKey = unitSel.value;
       if (form.unitKey === 'CDMS' || form.unitKey === 'AMSCT') {
         applyPositionNamesToForm(form, true);
       }
       renderFormTabWorkspace(tabId);
     };
+    unitSel.onchange = handleUnitChange;
+    unitSel.oninput = handleUnitChange;
+
     ['customUnit1', 'customUnit2', 'customUnit3'].forEach((k) => {
       const inp = document.getElementById(`f_${k}`);
       if (inp) inp.oninput = (e) => { form[k] = e.target.value; refreshLiveA4Preview(tabId); };
     });
 
+    // 2. Full name + List Picker Popup
     document.getElementById('f_fullName').oninput = (e) => {
       const prev = form.fullName;
       form.fullName = e.target.value;
@@ -1582,37 +1930,34 @@
       if (!val) return showToast('Vui lòng nhập họ tên trước khi lưu', 'error');
       if (!state.presets.names.includes(val)) state.presets.names.unshift(val);
       await persistAll(true);
-      renderFormTabWorkspace(tabId);
-      showToast('Đã lưu họ tên vào danh sách chọn nhanh', 'success');
+      showToast('Đã lưu họ tên vào danh sách chọn nhanh!', 'success');
     };
-    document.querySelectorAll('[data-pick-name]').forEach((chip) => {
-      chip.onclick = (e) => {
-        if (e.target.classList.contains('default-name-cb') || e.target.classList.contains('del-x')) return;
-        form.fullName = chip.dataset.pickName;
-        form.signerProposer = form.fullName;
-        renderFormTabWorkspace(tabId);
-      };
-    });
-    document.querySelectorAll('.default-name-cb').forEach((cb) => {
-      cb.onchange = async (e) => {
-        const nm = cb.dataset.defName;
-        state.presets.defaultName = e.target.checked ? nm : '';
-        if (e.target.checked) { form.fullName = nm; form.signerProposer = nm; }
-        await persistAll(true);
-        renderFormTabWorkspace(tabId);
-      };
-    });
-    document.querySelectorAll('[data-del-name]').forEach((x) => {
-      x.onclick = async (e) => {
-        e.stopPropagation();
-        const nm = x.dataset.delName;
-        state.presets.names = state.presets.names.filter((i) => i !== nm);
-        if (state.presets.defaultName === nm) state.presets.defaultName = '';
-        await persistAll(true);
-        renderFormTabWorkspace(tabId);
-      };
-    });
+    document.getElementById('openNameListBtn').onclick = () => {
+      openPresetPickerModal({
+        title: '📋 Danh sách Họ và tên đã lưu',
+        items: [...(state.presets.names || [])],
+        emptyText: 'Chưa có họ tên nào được lưu. Nhập tên rồi bấm "Lưu tên".',
+        isNamePicker: true,
+        onSelect: (nm) => {
+          form.fullName = nm;
+          form.signerProposer = nm;
+          renderFormTabWorkspace(tabId);
+        },
+        onSetDefault: async (nm, checked) => {
+          state.presets.defaultName = checked ? nm : '';
+          if (checked) { form.fullName = nm; form.signerProposer = nm; }
+          await persistAll(true);
+          refreshLiveA4Preview(tabId);
+        },
+        onDelete: async (nm) => {
+          state.presets.names = state.presets.names.filter((i) => i !== nm);
+          if (state.presets.defaultName === nm) state.presets.defaultName = '';
+          await persistAll(true);
+        }
+      });
+    };
 
+    // 3. Position / Role
     const posSel = document.getElementById('f_positionSelect');
     const posCustom = document.getElementById('f_customPosition');
     if (posSel) {
@@ -1638,72 +1983,84 @@
     const lecInp = document.getElementById('f_lecturerName');
     if (lecInp) lecInp.oninput = (e) => { form.lecturerName = e.target.value; };
 
+    // 4. Destination (Tab 3) + List Picker Popup + Smart 2-layer address lookup
     const destInp = document.getElementById('f_destination');
-    if (destInp) destInp.oninput = (e) => { form.destination = e.target.value; refreshLiveA4Preview(tabId); };
+    if (destInp) {
+      destInp.oninput = (e) => {
+        form.destination = e.target.value;
+        refreshLiveA4Preview(tabId);
+        triggerDestinationLookup(tabId, form, false);
+      };
+      bindDestAllowanceButtons(tabId, form);
+    }
     const saveDestBtn = document.getElementById('saveDestBtn');
     if (saveDestBtn) {
       saveDestBtn.onclick = async () => {
         const val = (form.destination || '').trim();
-        if (!val) return;
+        if (!val) return showToast('Vui lòng nhập nơi đến trước khi lưu', 'error');
         if (!state.presets.destinations.includes(val)) state.presets.destinations.unshift(val);
         await persistAll(true);
-        renderFormTabWorkspace(tabId);
-        showToast('Đã lưu nơi đến', 'success');
+        showToast('Đã lưu nơi đến vào danh sách!', 'success');
       };
     }
-    document.querySelectorAll('[data-pick-dest]').forEach((el) => {
-      el.onclick = (e) => { if (e.target.classList.contains('del-x')) return; form.destination = el.dataset.pickDest; renderFormTabWorkspace(tabId); };
-    });
-    document.querySelectorAll('[data-del-dest]').forEach((x) => {
-      x.onclick = async (e) => {
-        e.stopPropagation();
-        state.presets.destinations = state.presets.destinations.filter((i) => i !== x.dataset.delDest);
-        await persistAll(true);
-        renderFormTabWorkspace(tabId);
+    const openDestListBtn = document.getElementById('openDestListBtn');
+    if (openDestListBtn) {
+      openDestListBtn.onclick = () => {
+        openPresetPickerModal({
+          title: '📍 Danh sách Nơi đến đã lưu',
+          items: [...(state.presets.destinations || [])],
+          emptyText: 'Chưa có nơi đến nào được lưu. Nhập nơi đến rồi bấm "Lưu".',
+          onSelect: (d) => {
+            form.destination = d;
+            renderFormTabWorkspace(tabId);
+            triggerDestinationLookup(tabId, form, true);
+          },
+          onDelete: async (d) => {
+            state.presets.destinations = state.presets.destinations.filter((i) => i !== d);
+            await persistAll(true);
+          }
+        });
       };
-    });
+    }
 
+    // 5. Reason (silent course extraction for Tab 5) + List Picker Popup for Tab 3
     document.getElementById('f_reason').oninput = (e) => {
       form.reason = e.target.value;
-      const cnInp = document.getElementById('f_courseName');
-      if (cnInp) {
-        const auto = U.extractCourseName(form.reason);
-        form.courseName = auto;
-        cnInp.value = auto;
-      }
+      form.courseName = U.extractCourseName(form.reason);
       refreshLiveA4Preview(tabId);
     };
-    const courseInp = document.getElementById('f_courseName');
-    if (courseInp) courseInp.oninput = (e) => { form.courseName = e.target.value; };
 
     const saveReasonBtn = document.getElementById('saveReasonBtn');
     if (saveReasonBtn) {
       saveReasonBtn.onclick = async () => {
         const val = (form.reason || '').trim();
-        if (!val) return;
+        if (!val) return showToast('Vui lòng nhập lý do công tác trước khi lưu', 'error');
         if (!state.presets.reasons.includes(val)) state.presets.reasons.unshift(val);
         await persistAll(true);
-        renderFormTabWorkspace(tabId);
-        showToast('Đã lưu lý do công tác', 'success');
+        showToast('Đã lưu lý do đi công tác!', 'success');
       };
     }
-    document.querySelectorAll('[data-pick-reason]').forEach((el) => {
-      el.onclick = (e) => {
-        if (e.target.classList.contains('del-x')) return;
-        form.reason = el.dataset.pickReason;
-        form.courseName = U.extractCourseName(form.reason);
-        renderFormTabWorkspace(tabId);
+    const openReasonListBtn = document.getElementById('openReasonListBtn');
+    if (openReasonListBtn) {
+      openReasonListBtn.onclick = () => {
+        openPresetPickerModal({
+          title: '📝 Danh sách Lý do đi công tác đã lưu',
+          items: [...(state.presets.reasons || [])],
+          emptyText: 'Chưa có lý do đi công tác nào được lưu.',
+          onSelect: (r) => {
+            form.reason = r;
+            form.courseName = U.extractCourseName(r);
+            renderFormTabWorkspace(tabId);
+          },
+          onDelete: async (r) => {
+            state.presets.reasons = state.presets.reasons.filter((i) => i !== r);
+            await persistAll(true);
+          }
+        });
       };
-    });
-    document.querySelectorAll('[data-del-reason]').forEach((x) => {
-      x.onclick = async (e) => {
-        e.stopPropagation();
-        state.presets.reasons = state.presets.reasons.filter((i) => i !== x.dataset.delReason);
-        await persistAll(true);
-        renderFormTabWorkspace(tabId);
-      };
-    });
+    }
 
+    // 6. Trip Dates
     const pickFrom = document.getElementById('pickFromDayBtn');
     if (pickFrom) pickFrom.onclick = () => openDayPickerPopup(form.fromMonth, form.fromYear, form.fromDay, (d) => { form.fromDay = d; renderFormTabWorkspace(tabId); });
     const pickTo = document.getElementById('pickToDayBtn');
@@ -1713,6 +2070,7 @@
       if (inp) inp.oninput = (e) => { form[k] = e.target.value; refreshLiveA4Preview(tabId); };
     });
 
+    // Amount & Currency
     const amtInp = document.getElementById('f_amount');
     amtInp.oninput = (e) => {
       const digits = e.target.value.replace(/[^\d]/g, '');
@@ -1744,6 +2102,7 @@
       document.getElementById(`f_${k}`).oninput = (e) => { form[k] = e.target.value; refreshLiveA4Preview(tabId); };
     });
 
+    // Signers
     const dirSel = document.getElementById('f_directorRole');
     if (dirSel) {
       dirSel.onchange = (e) => {
@@ -1773,18 +2132,6 @@
         showToast('Đã nạp tên người ký từ Mục Chức vụ trong Cài đặt!', 'success');
       };
     }
-    const saveSignersBtn = document.getElementById('saveSignersBtn');
-    if (saveSignersBtn) {
-      saveSignersBtn.onclick = async () => {
-        const addUniq = (arr, v) => { if (v && v.trim() && !arr.includes(v.trim())) arr.unshift(v.trim()); };
-        addUniq(state.presets.signers.director, form.signerDirector);
-        addUniq(state.presets.signers.accountant, form.signerAccountant);
-        addUniq(state.presets.signers.treasurer, form.signerTreasurer);
-        addUniq(state.presets.signers.proposer, form.signerProposer);
-        await persistAll(true);
-        showToast('Đã lưu danh sách tên người ký', 'success');
-      };
-    }
 
     document.querySelectorAll('[data-quick-sign]').forEach((btn) => {
       btn.onclick = () => {
@@ -1792,6 +2139,7 @@
       };
     });
 
+    // Attachments
     document.getElementById('f_hasAttachments').onchange = (e) => {
       ed.hasAttachments = e.target.checked;
       renderFormTabWorkspace(tabId);
@@ -2121,7 +2469,7 @@
           singleAttHalf: !!rec.singleAttHalf,
           attachments: atts
         };
-        renderFormTabWorkspace(tabId);
+        renderFormTabWorkspace(tabId, { scrollPreviewToActive: true });
         const lp = document.getElementById('splitLeftPane');
         if (lp) lp.scrollTo({ top: 0, behavior: 'smooth' });
         else window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2150,7 +2498,7 @@
           singleAttHalf: false,
           attachments: []
         };
-        renderFormTabWorkspace(tabId);
+        renderFormTabWorkspace(tabId, { scrollPreviewToActive: true });
         const lp = document.getElementById('splitLeftPane');
         if (lp) lp.scrollTo({ top: 0, behavior: 'smooth' });
         else window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2222,7 +2570,7 @@
     }
 
     openModal({
-      title: '📋 Bảng Giảng viên phí (Dùng chung cho cả nhóm)',
+      title: '📋 Bảng Giảng viên phí',
       size: 'modal-lg',
       bodyHtml: `<div id="lecModalWrap">${renderTableHtml()}</div>`,
       footerHtml: `
@@ -2290,13 +2638,13 @@
           await persistAll(true);
           await recordAudit('edit', `Cập nhật bảng Giảng viên phí dùng chung (${tbl.rows.length} dòng)`);
           closeModal();
-          showToast('Đã lưu bảng Giảng viên phí dùng chung!', 'success');
+          showToast('Đã lưu bảng Giảng viên phí!', 'success');
         };
       }
     });
   }
 
-  // ==================== TAB 5: LỊCH CÔNG TÁC (GIỮ NGUYÊN BỐ CỤC TOÀN CHIỀU RỘNG) ====================
+  // ==================== TAB 5: LỊCH CÔNG TÁC ====================
   function getScheduleKey(m, y) {
     return `${y}-${String(m).padStart(2, '0')}`;
   }
@@ -2308,7 +2656,7 @@
     if (!forceExtract && existingDraft && Array.isArray(existingDraft.rows)) {
       state.schedRows = JSON.parse(JSON.stringify(existingDraft.rows));
     } else {
-      state.schedRows = SCHED.buildRowsFromRecords(getUserVisibleRecords(), month, year);
+      state.schedRows = SCHED.buildRowsFromRecords(getUserVisibleRecords(), month, year, state.allowanceRules);
     }
   }
 
@@ -2375,7 +2723,7 @@
     const archivedKeys = new Set(getUserVisibleSchedules().filter((s) => s.isHistory).map((s) => s.monthKey));
     const check = SCHED.shouldAutoArchiveNow(archivedKeys);
     if (check) {
-      const rows = SCHED.buildRowsFromRecords(getUserVisibleRecords(), check.month, check.year);
+      const rows = SCHED.buildRowsFromRecords(getUserVisibleRecords(), check.month, check.year, state.allowanceRules);
       if (rows.length > 0) {
         await archiveScheduleToHistory(check.month, check.year, rows, true);
       }
@@ -2553,10 +2901,13 @@
           if (wdInp) wdInp.value = wd;
         }
         if (field === 'unit') {
-          const fee = U.computeAllowanceByLocation(inp.value);
-          state.schedRows[idx].allowance = fee;
-          const feeInp = ws.querySelector(`[data-sr="${idx}"][data-sf="allowance"]`);
-          if (feeInp) feeInp.value = fee;
+          const val = inp.value;
+          const res = await U.resolveDestinationAllowance(val, state.allowanceRules);
+          if (state.schedRows[idx] && state.schedRows[idx].unit === val) {
+            state.schedRows[idx].allowance = res.amount;
+            const feeInp = ws.querySelector(`[data-sr="${idx}"][data-sf="allowance"]`);
+            if (feeInp) feeInp.value = res.amount;
+          }
         }
         await saveScheduleDraft();
       };
@@ -2892,7 +3243,7 @@
     });
   }
 
-  // ==================== SETTINGS MODAL (V3: STRICT MEMBER VS ADMIN VIEW) ====================
+  // ==================== SETTINGS MODAL (V3.1: SMOOTH IN-PLACE CDMS/AMSCT SWITCH + ALLOWANCE CONFIG) ====================
   function openSettingsModal() {
     const u = state.currentUser;
     const isAdmin = isCurrentUserAdmin();
@@ -2901,9 +3252,9 @@
     const activePosUnit = state.settingsPosTab === 'AMSCT' ? 'AMSCT' : 'CDMS';
     const curPos = getEffectivePositionsForUnit(activePosUnit);
     const fixedUnitForMember = u.unitName || getAdminFixedUnitName();
+    const alw = state.allowanceRules || CFG.DEFAULT_ALLOWANCE_RULES;
 
     if (isAdmin) {
-      // Kéo ngầm danh sách thành viên mới nhất để thấy ngay nếu thành viên vừa tự đổi tên/mật khẩu
       SYNC.fetchPublicUsers().then((remoteUsers) => {
         if (!Array.isArray(remoteUsers) || !remoteUsers.length) return;
         let changed = false;
@@ -2915,13 +3266,7 @@
             changed = true;
           }
         });
-        if (changed) {
-          DB.set('users', state.users);
-          const listWrap = document.getElementById('membersSecBody');
-          if (listWrap && document.getElementById('activeModalBackdrop')) {
-            openSettingsModal();
-          }
-        }
+        if (changed) DB.set('users', state.users);
       });
     }
 
@@ -2937,7 +3282,7 @@
         <button type="button" class="btn btn-sm btn-primary" id="saveAdminAccBtn">💾 Lưu &amp; Đồng bộ tài khoản Quản trị</button>
       </div>
 
-      <!-- 2. QUẢN LÝ TÀI KHOẢN THÀNH VIÊN (IOS TOGGLE) -->
+      <!-- 2. QUẢN LÝ TÀI KHOẢN THÀNH VIÊN -->
       <div class="settings-block">
         <div class="settings-block-head">
           <h4 class="settings-block-title">2. Quản lý tài khoản Thành viên (${members.length})</h4>
@@ -3007,7 +3352,7 @@
         <button type="button" class="btn btn-sm btn-primary" id="saveProfileBtn">💾 Lưu thông tin người dùng</button>
       </div>
 
-      <!-- 4. MỤC CHỨC VỤ (CDMS & AMSCT) -->
+      <!-- 4. MỤC CHỨC VỤ (CDMS & AMSCT — CHUYỂN MƯỢT TẠI CHỖ KHÔNG NHẢY MÀN HÌNH) -->
       <div class="settings-block">
         <div class="settings-block-head">
           <h4 class="settings-block-title">4. Mục chức vụ (CDMS &amp; AMSCT — Tự điền tên người ký)</h4>
@@ -3022,25 +3367,59 @@
             <span class="field-hint">Tự động đồng bộ cố định xuống tài khoản thành viên</span>
           </div>
           <div class="form-row-2">
-            <div class="field-group"><label class="field-label">Giám đốc (${activePosUnit})</label><input class="input-ctl" id="pos_director" placeholder="Họ tên Giám đốc..." value="${U.escapeHtml(curPos.director)}" /></div>
-            <div class="field-group"><label class="field-label">Phó Giám đốc (${activePosUnit})</label><input class="input-ctl" id="pos_deputyDirector" placeholder="Họ tên Phó Giám đốc..." value="${U.escapeHtml(curPos.deputyDirector)}" /></div>
-            <div class="field-group"><label class="field-label">Kế toán (${activePosUnit})</label><input class="input-ctl" id="pos_accountant" placeholder="Họ tên Kế toán..." value="${U.escapeHtml(curPos.accountant)}" /></div>
-            <div class="field-group"><label class="field-label">Thủ quỹ (${activePosUnit})</label><input class="input-ctl" id="pos_treasurer" placeholder="Họ tên Thủ quỹ..." value="${U.escapeHtml(curPos.treasurer)}" /></div>
+            <div class="field-group"><label class="field-label" id="lbl_pos_dir">Giám đốc (${activePosUnit})</label><input class="input-ctl" id="pos_director" placeholder="Họ tên Giám đốc..." value="${U.escapeHtml(curPos.director)}" /></div>
+            <div class="field-group"><label class="field-label" id="lbl_pos_dep">Phó Giám đốc (${activePosUnit})</label><input class="input-ctl" id="pos_deputyDirector" placeholder="Họ tên Phó Giám đốc..." value="${U.escapeHtml(curPos.deputyDirector)}" /></div>
+            <div class="field-group"><label class="field-label" id="lbl_pos_acc">Kế toán (${activePosUnit})</label><input class="input-ctl" id="pos_accountant" placeholder="Họ tên Kế toán..." value="${U.escapeHtml(curPos.accountant)}" /></div>
+            <div class="field-group"><label class="field-label" id="lbl_pos_tre">Thủ quỹ (${activePosUnit})</label><input class="input-ctl" id="pos_treasurer" placeholder="Họ tên Thủ quỹ..." value="${U.escapeHtml(curPos.treasurer)}" /></div>
           </div>
-          <div class="field-group"><label class="field-label">Chuyên viên (${activePosUnit})</label><input class="input-ctl" id="pos_specialist" placeholder="Họ tên Chuyên viên đề nghị / nhận..." value="${U.escapeHtml(curPos.specialist)}" /></div>
+          <div class="field-group"><label class="field-label" id="lbl_pos_spe">Chuyên viên (${activePosUnit})</label><input class="input-ctl" id="pos_specialist" placeholder="Họ tên Chuyên viên đề nghị / nhận..." value="${U.escapeHtml(curPos.specialist)}" /></div>
           <button type="button" class="btn btn-sm btn-primary" id="savePositionsBtn">💾 Lưu chức vụ (${activePosUnit})</button>
         </div>
       </div>
 
-      <!-- 5. ĐỒNG BỘ DỮ LIỆU -->
+      <!-- 5. MỤC CÔNG TÁC PHÍ (V3.1 MỚI — CẬP NHẬT NHANH ĐỊNH MỨC & ĐỊA BÀN) -->
       <div class="settings-block">
         <div class="settings-block-head">
-          <h4 class="settings-block-title">5. Đồng bộ dữ liệu (Google Sheets &amp; Cloudflare R2)</h4>
+          <h4 class="settings-block-title">5. Mục công tác phí (Định mức &amp; Địa bàn áp dụng)</h4>
+          <label class="ios-switch"><input type="checkbox" id="toggleAllowanceSec" ${state.settingsOpenSections.allowance ? 'checked' : ''} /><span class="ios-slider"></span></label>
+        </div>
+        <div id="allowanceSecBody" class="${state.settingsOpenSections.allowance ? '' : 'hidden'}">
+          <p class="field-hint" style="margin:6px 0 10px;">Cập nhật số tiền và danh sách quận/tỉnh/tên cơ quan (cách nhau bằng dấu phẩy). Thay đổi sẽ tự đồng bộ xuống toàn nhóm và áp ngay vào Tab 3 &amp; Tab 5.</p>
+          <div class="form-row-2">
+            <div class="field-group">
+              <label class="field-label">Mức 1 — Nội thành / Không tính phí</label>
+              <input class="input-ctl" id="alw_innerAmount" placeholder="Để trống = 0đ" value="${U.escapeHtml(alw.innerAmount || '')}" />
+              <textarea class="textarea-ctl" style="margin-top:5px;min-height:52px;font-size:12.5px;" id="alw_innerKeywords" placeholder="Hà Nội, Ba Đình, Mua bán nợ Việt Nam...">${U.escapeHtml(alw.innerKeywords || '')}</textarea>
+            </div>
+            <div class="field-group">
+              <label class="field-label">Mức 2 — Ngoại thành / Vùng gần</label>
+              <input class="input-ctl" id="alw_nearAmount" placeholder="VD: 150.000" value="${U.escapeHtml(alw.nearAmount || '150.000')}" />
+              <textarea class="textarea-ctl" style="margin-top:5px;min-height:52px;font-size:12.5px;" id="alw_nearKeywords" placeholder="Long Biên, Nội Bài, Hà Đông...">${U.escapeHtml(alw.nearKeywords || '')}</textarea>
+            </div>
+            <div class="field-group">
+              <label class="field-label">Mức 3 — Các đơn vị tỉnh</label>
+              <input class="input-ctl" id="alw_provinceAmount" placeholder="VD: 200.000" value="${U.escapeHtml(alw.provinceAmount || '200.000')}" />
+              <div class="field-hint" style="margin-top:4px;">Tự nhận diện toàn bộ 63 tỉnh/thành trên cả nước.</div>
+            </div>
+            <div class="field-group">
+              <label class="field-label">Mức 4 — Công tác đi xa</label>
+              <input class="input-ctl" id="alw_farAmount" placeholder="VD: 500.000" value="${U.escapeHtml(alw.farAmount || '500.000')}" />
+              <textarea class="textarea-ctl" style="margin-top:5px;min-height:52px;font-size:12.5px;" id="alw_farKeywords" placeholder="Đà Nẵng, Hồ Chí Minh, Khánh Hòa, Nha Trang...">${U.escapeHtml(alw.farKeywords || '')}</textarea>
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" id="saveAllowanceBtn">💾 Lưu định mức công tác phí</button>
+        </div>
+      </div>
+
+      <!-- 6. ĐỒNG BỘ DỮ LIỆU -->
+      <div class="settings-block">
+        <div class="settings-block-head">
+          <h4 class="settings-block-title">6. Đồng bộ dữ liệu (Google Sheets &amp; Cloudflare R2)</h4>
           <label class="ios-switch"><input type="checkbox" id="toggleSyncSec" ${state.settingsOpenSections.sync ? 'checked' : ''} /><span class="ios-slider"></span></label>
         </div>
         <div id="syncSecBody" class="${state.settingsOpenSections.sync ? '' : 'hidden'}">
-          <div style="margin:6px 0 10px;font-size:12.5px;font-weight:700;color:${SYNC.getState().cfProxyAvailable ? '#059669' : '#b45309'};">
-            ${SYNC.getState().cfProxyAvailable ? '✅ Đã kết nối tự động Cloudflare Secrets Proxy (/api/sync) cho toàn bộ thiết bị!' : 'ℹ️ Chưa phát hiện Secret APPS_SCRIPT_URL trên Cloudflare — bạn có thể điền link trực tiếp bên dưới.'}
+          <div style="margin:6px 0 10px;font-size:12.5px;font-weight:700;color:${SYNC.getState().cfProxyAvailable ? '#059669' : '#b45309'};" id="cfSyncStatusLine">
+            ${SYNC.getState().cfProxyAvailable ? '✅ Đã kết nối tự động Cloudflare Secrets Proxy (/api/sync) cho toàn bộ thiết bị!' : 'ℹ️ Chưa phát hiện Secret APPS_SCRIPT_URL trên Cloudflare — bạn có thể kiểm tra lại hoặc điền link bên dưới.'}
           </div>
           <div class="field-group">
             <label class="field-label">Link Google Apps Script (để trống nếu đã gắn APPS_SCRIPT_URL trên Cloudflare)</label>
@@ -3071,15 +3450,16 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-primary" id="saveSyncCfgBtn">💾 Lưu cấu hình đồng bộ</button>
-            <button type="button" class="btn btn-sm btn-glass" id="testR2Btn">☁ Kiểm tra kết nối R2</button>
+            <button type="button" class="btn btn-sm btn-glass" id="testCfSyncBtn">🔍 Kiểm tra /api/sync</button>
+            <button type="button" class="btn btn-sm btn-glass" id="testR2Btn">☁ Kiểm tra R2</button>
             <button type="button" class="btn btn-sm btn-glass" id="forceClearCacheBtn">🔄 Xoá cache &amp; Cập nhật bản mới</button>
           </div>
         </div>
       </div>
 
-      <!-- 6. XOÁ DỮ LIỆU THEO TAB -->
+      <!-- 7. XOÁ DỮ LIỆU THEO TAB -->
       <div class="settings-block" style="border-color:rgba(239,68,68,0.45);">
-        <div class="settings-block-head"><h4 class="settings-block-title" style="color:#dc2626;">6. Xoá dữ liệu theo Tab (Yêu cầu mã Quản trị viên)</h4></div>
+        <div class="settings-block-head"><h4 class="settings-block-title" style="color:#dc2626;">7. Xoá dữ liệu theo Tab (Yêu cầu mã Quản trị viên)</h4></div>
         <div class="form-row-2">
           <select class="select-ctl" id="wipeTabTarget">
             <option value="tab1">Tab 1: Chi phí đi lớp</option>
@@ -3095,9 +3475,8 @@
       </div>
     `;
 
-    // V3: GIAO DIỆN CÀI ĐẶT DÀNH RIÊNG CHO THÀNH VIÊN (Ẩn hoàn toàn mục Đồng bộ & Xoá dữ liệu Tab; khoá cố định Đơn vị & Chức vụ)
+    // MEMBER SETTINGS (Ẩn Đồng bộ & Xoá dữ liệu Tab; khoá cố định Đơn vị & Chức vụ)
     const memberBodyHtml = `
-      <!-- 1. TÀI KHOẢN THÀNH VIÊN -->
       <div class="settings-block">
         <div class="settings-block-head"><h4 class="settings-block-title">1. Tài khoản thành viên</h4></div>
         <div class="form-row-2">
@@ -3113,7 +3492,6 @@
         <button type="button" class="btn btn-sm btn-primary" id="saveMemberAccBtn">💾 Lưu tài khoản thành viên</button>
       </div>
 
-      <!-- 2. THÔNG TIN NGƯỜI DÙNG & CHỮ KÝ CÁ NHÂN (CHỈ ĐỔI TÊN HIỂN THỊ & CHỮ KÝ; KHOÁ CỐ ĐỊNH ĐƠN VỊ & CHỨC VỤ) -->
       <div class="settings-block">
         <div class="settings-block-head"><h4 class="settings-block-title">2. Thông tin người dùng &amp; Chữ ký cá nhân</h4></div>
         <div class="form-row-2">
@@ -3148,7 +3526,6 @@
           </div>
         </div>
 
-        <!-- Mục chức vụ & tên người ký cố định (Chỉ xem) -->
         <div style="padding:10px 12px;border-radius:12px;background:rgba(148,163,184,0.1);border:1px solid var(--input-border);margin-bottom:12px;">
           <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
             <strong style="font-size:13px;">🔒 Chức vụ &amp; Tên người ký (Cố định theo Quản trị viên)</strong>
@@ -3158,10 +3535,10 @@
             </div>
           </div>
           <div class="form-row-2" style="gap:8px;">
-            <div><span class="field-hint">Giám đốc:</span><input class="input-ctl" value="${U.escapeHtml(curPos.director || 'Chưa thiết lập')}" readonly disabled /></div>
-            <div><span class="field-hint">Phó Giám đốc:</span><input class="input-ctl" value="${U.escapeHtml(curPos.deputyDirector || 'Chưa thiết lập')}" readonly disabled /></div>
-            <div><span class="field-hint">Kế toán:</span><input class="input-ctl" value="${U.escapeHtml(curPos.accountant || 'Chưa thiết lập')}" readonly disabled /></div>
-            <div><span class="field-hint">Thủ quỹ:</span><input class="input-ctl" value="${U.escapeHtml(curPos.treasurer || 'Chưa thiết lập')}" readonly disabled /></div>
+            <div><span class="field-hint">Giám đốc:</span><input class="input-ctl" id="mem_pos_dir" value="${U.escapeHtml(curPos.director || 'Chưa thiết lập')}" readonly disabled /></div>
+            <div><span class="field-hint">Phó Giám đốc:</span><input class="input-ctl" id="mem_pos_dep" value="${U.escapeHtml(curPos.deputyDirector || 'Chưa thiết lập')}" readonly disabled /></div>
+            <div><span class="field-hint">Kế toán:</span><input class="input-ctl" id="mem_pos_acc" value="${U.escapeHtml(curPos.accountant || 'Chưa thiết lập')}" readonly disabled /></div>
+            <div><span class="field-hint">Thủ quỹ:</span><input class="input-ctl" id="mem_pos_tre" value="${U.escapeHtml(curPos.treasurer || 'Chưa thiết lập')}" readonly disabled /></div>
           </div>
         </div>
 
@@ -3195,6 +3572,11 @@
       state.settingsOpenSections.positions = tp.checked;
       root.querySelector('#positionsSecBody').classList.toggle('hidden', !tp.checked);
     };
+    const ta = root.querySelector('#toggleAllowanceSec');
+    if (ta) ta.onchange = () => {
+      state.settingsOpenSections.allowance = ta.checked;
+      root.querySelector('#allowanceSecBody').classList.toggle('hidden', !ta.checked);
+    };
     const ts = root.querySelector('#toggleSyncSec');
     if (ts) ts.onchange = () => {
       state.settingsOpenSections.sync = ts.checked;
@@ -3222,7 +3604,7 @@
       };
     }
 
-    // MEMBER: Save Member Account (Display Name + Optional Password -> syncs immediately to Users sheet & Admin view!)
+    // MEMBER: Save Member Account
     const saveMemberAccBtn = root.querySelector('#saveMemberAccBtn');
     if (saveMemberAccBtn) {
       saveMemberAccBtn.onclick = async () => {
@@ -3328,7 +3710,7 @@
       };
     });
 
-    // Logo upload (Admin only)
+    // Logo upload
     const logoFile = root.querySelector('#setLogoFile');
     const pickLogoBtn = root.querySelector('#pickLogoBtn');
     if (pickLogoBtn && logoFile) {
@@ -3349,7 +3731,7 @@
       };
     }
 
-    // Personal Signature upload + drawing (Both Admin & Member!)
+    // Personal Signature upload + drawing
     const sigFile = root.querySelector('#setSigFile');
     const pickSigBtn = root.querySelector('#pickSigBtn');
     if (pickSigBtn && sigFile) {
@@ -3431,15 +3813,52 @@
       };
     }
 
-    // Positions Unit Switcher (CDMS / AMSCT)
+    // V3.1 FIXED: Smooth in-place switching between CDMS & AMSCT without reopening/jumping modal scroll!
     root.querySelectorAll('#posUnitSeg [data-pos-unit]').forEach((btn) => {
       btn.onclick = () => {
-        state.settingsPosTab = btn.dataset.posUnit;
-        openSettingsModal();
+        const targetUnit = btn.dataset.posUnit === 'AMSCT' ? 'AMSCT' : 'CDMS';
+        // Nếu là Admin, lưu nháp giá trị đang gõ ở đơn vị cũ trước khi chuyển sang đơn vị kia
+        if (isAdmin) {
+          const prevUnit = state.settingsPosTab === 'AMSCT' ? 'AMSCT' : 'CDMS';
+          const dInp = root.querySelector('#pos_director');
+          if (dInp) {
+            state.positionsConfig[prevUnit] = {
+              director: dInp.value.trim(),
+              deputyDirector: root.querySelector('#pos_deputyDirector').value.trim(),
+              accountant: root.querySelector('#pos_accountant').value.trim(),
+              treasurer: root.querySelector('#pos_treasurer').value.trim(),
+              specialist: root.querySelector('#pos_specialist').value.trim()
+            };
+          }
+        }
+        state.settingsPosTab = targetUnit;
+        root.querySelectorAll('#posUnitSeg [data-pos-unit]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.posUnit === targetUnit);
+        });
+
+        const nextPos = getEffectivePositionsForUnit(targetUnit);
+        if (isAdmin) {
+          root.querySelector('#lbl_pos_dir').textContent = `Giám đốc (${targetUnit})`;
+          root.querySelector('#lbl_pos_dep').textContent = `Phó Giám đốc (${targetUnit})`;
+          root.querySelector('#lbl_pos_acc').textContent = `Kế toán (${targetUnit})`;
+          root.querySelector('#lbl_pos_tre').textContent = `Thủ quỹ (${targetUnit})`;
+          root.querySelector('#lbl_pos_spe').textContent = `Chuyên viên (${targetUnit})`;
+          root.querySelector('#pos_director').value = nextPos.director || '';
+          root.querySelector('#pos_deputyDirector').value = nextPos.deputyDirector || '';
+          root.querySelector('#pos_accountant').value = nextPos.accountant || '';
+          root.querySelector('#pos_treasurer').value = nextPos.treasurer || '';
+          root.querySelector('#pos_specialist').value = nextPos.specialist || '';
+          root.querySelector('#savePositionsBtn').textContent = `💾 Lưu chức vụ (${targetUnit})`;
+        } else {
+          root.querySelector('#mem_pos_dir').value = nextPos.director || 'Chưa thiết lập';
+          root.querySelector('#mem_pos_dep').value = nextPos.deputyDirector || 'Chưa thiết lập';
+          root.querySelector('#mem_pos_acc').value = nextPos.accountant || 'Chưa thiết lập';
+          root.querySelector('#mem_pos_tre').value = nextPos.treasurer || 'Chưa thiết lập';
+        }
       };
     });
 
-    // Save Positions (Admin only)
+    // Save Positions (Admin)
     const savePosBtn = root.querySelector('#savePositionsBtn');
     if (savePosBtn && isAdmin) {
       savePosBtn.onclick = async () => {
@@ -3464,7 +3883,25 @@
       };
     }
 
-    // Admin Sync Config
+    // V3.1 NEW: Save Allowance Rules (Admin)
+    const saveAlwBtn = root.querySelector('#saveAllowanceBtn');
+    if (saveAlwBtn && isAdmin) {
+      saveAlwBtn.onclick = async () => {
+        state.allowanceRules = {
+          innerAmount: root.querySelector('#alw_innerAmount').value.trim(),
+          innerKeywords: root.querySelector('#alw_innerKeywords').value.trim(),
+          nearAmount: root.querySelector('#alw_nearAmount').value.trim() || '150.000',
+          nearKeywords: root.querySelector('#alw_nearKeywords').value.trim(),
+          provinceAmount: root.querySelector('#alw_provinceAmount').value.trim() || '200.000',
+          farAmount: root.querySelector('#alw_farAmount').value.trim() || '500.000',
+          farKeywords: root.querySelector('#alw_farKeywords').value.trim()
+        };
+        await persistAll(true);
+        showToast('Đã lưu định mức Công tác phí & đồng bộ toàn nhóm!', 'success');
+      };
+    }
+
+    // Sync Config & Diagnostics
     const saveSyncCfgBtn = root.querySelector('#saveSyncCfgBtn');
     if (saveSyncCfgBtn) {
       saveSyncCfgBtn.onclick = async () => {
@@ -3479,6 +3916,27 @@
         await SYNC.detectCloudflareProxy();
         SYNC.evaluateInitialStatus(u);
         showToast('Đã lưu cấu hình đồng bộ!', 'success');
+      };
+    }
+
+    const testCfSyncBtn = root.querySelector('#testCfSyncBtn');
+    if (testCfSyncBtn) {
+      testCfSyncBtn.onclick = async () => {
+        const ok = await SYNC.detectCloudflareProxy();
+        const line = root.querySelector('#cfSyncStatusLine');
+        if (ok) {
+          if (line) {
+            line.style.color = '#059669';
+            line.textContent = '✅ Đã kết nối tự động Cloudflare Secrets Proxy (/api/sync) cho toàn bộ thiết bị!';
+          }
+          showToast('Cloudflare /api/sync đã sẵn sàng! Mọi thiết bị mới sẽ tự động đồng bộ.', 'success', 3400);
+        } else {
+          if (line) {
+            line.style.color = '#dc2626';
+            line.textContent = '⚠️ Chưa thấy Secret APPS_SCRIPT_URL trên Cloudflare Pages (nhớ bấm Retry deployment sau khi thêm Secret).';
+          }
+          showToast('Chưa phát hiện Secret APPS_SCRIPT_URL trên Cloudflare Pages!', 'error', 4200);
+        }
       };
     }
 
@@ -3497,7 +3955,6 @@
       };
     }
 
-    // Manual Force Clear Cache (Available for both Admin & Member)
     const forceCacheBtn = root.querySelector('#forceClearCacheBtn');
     if (forceCacheBtn) {
       forceCacheBtn.onclick = async () => {
@@ -3506,7 +3963,6 @@
       };
     }
 
-    // Admin Wipe Data by Tab
     const wipeBtn = root.querySelector('#wipeTabDataBtn');
     if (wipeBtn && isAdmin) {
       wipeBtn.onclick = async () => {
@@ -3579,6 +4035,12 @@
     document.getElementById('syncPillBtn').onclick = async () => {
       const s = SYNC.getState();
       if (s.status === 'unlinked') {
+        await SYNC.detectCloudflareProxy();
+        if (SYNC.getActiveScriptEndpoint() && state.currentUser) {
+          const ok = await SYNC.syncDown(state.currentUser, mergeRemoteData);
+          if (ok) showToast('Đồng bộ dữ liệu từ máy chủ thành công!', 'success');
+          return;
+        }
         if (isCurrentUserAdmin()) {
           state.settingsOpenSections.sync = true;
           openSettingsModal();
@@ -3625,13 +4087,11 @@
       lastScrollY = curY;
     }, { passive: true });
 
-    // Mobile FAB -> opens the exact same Fullscreen A4 Viewer with zoom & direct click/tap to sign!
     document.getElementById('mobilePreviewFab').onclick = () => {
       if (state.activeTab === 'tab5') return;
       openFullA4ViewerModal(state.activeTab);
     };
 
-    // Tự động kiểm tra bản cập nhật mới khi người dùng quay lại tab web (điện thoại & máy tính)
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         U.checkAndClearCacheOnUpdate((ver) => showToast(`Đang cập nhật giao diện mới V${ver}...`, 'info', 2500));
@@ -3640,30 +4100,26 @@
   }
 
   async function boot() {
-    // 1. Kiểm tra version.json & tự xoá cache ngay lập tức nếu có phiên bản mới trên GitHub/Cloudflare
     const reloading = await U.checkAndClearCacheOnUpdate((ver) => {
       showToast(`Đang cập nhật phiên bản mới V${ver}...`, 'info', 2500);
     });
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.0.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.1.0').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
 
-    // Kiểm tra ngầm mỗi 5 phút xem có bản cập nhật code mới không
     if (state.versionTimer) clearInterval(state.versionTimer);
     state.versionTimer = setInterval(() => {
       U.checkAndClearCacheOnUpdate((ver) => showToast(`Đang cập nhật giao diện mới V${ver}...`, 'info', 2500));
     }, 5 * 60 * 1000);
 
-    // 2. Nạp dữ liệu cục bộ & tự nhận diện Cloudflare Sync Proxy (/api/sync)
     await loadLocalData();
     bindGlobalEvents();
     await SYNC.detectCloudflareProxy();
 
-    // 3. Khôi phục phiên 8 giờ nếu còn hạn
     try {
       const sess = JSON.parse(localStorage.getItem('qtdt_session') || 'null');
       if (sess && sess.userId && Date.now() < sess.expiresAt) {

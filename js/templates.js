@@ -30,7 +30,7 @@ window.DocTemplates = (() => {
 
   function renderUnitBlockHtml(lines) {
     return lines
-      .map((line) => `<div style="font-weight:bold;text-transform:uppercase;line-height:1.25;">${esc(line)}</div>`)
+      .map((line) => `<div class="a4-unit-line">${esc(line)}</div>`)
       .join('');
   }
 
@@ -58,7 +58,7 @@ window.DocTemplates = (() => {
     return `<div class="${cls}"></div>`;
   }
 
-  // Tab 1 & Tab 2: GIẤY ĐỀ XUẤT THANH TOÁN (4 vị trí ký)
+  // Tab 1 & Tab 2: GIẤY ĐỀ XUẤT THANH TOÁN (Bằng chữ thẳng, không nghiêng)
   function renderPaymentProposalHtml(form, formIdx, defaultProposerSig, interactive) {
     const unitLines = getUnitLines(form);
     const amountNum = window.AppUtils.formatNumberVN(form.amount);
@@ -81,7 +81,7 @@ window.DocTemplates = (() => {
           <div class="a4-row">Họ và tên: <span class="a4-val">${esc(form.fullName || '')}</span></div>
           <div class="a4-row">Chức vụ: <span class="a4-val">${esc(form.position || 'Chuyên viên đào tạo')}</span></div>
           <div class="a4-row">Lý do thanh toán: <span class="a4-val">${esc(form.reason || '')}</span></div>
-          <div class="a4-row">Số tiền (Bằng số): <span class="a4-val a4-bold">${esc(amountNum ? `${amountNum} ${currency}` : '')}</span> &nbsp;&nbsp;Bằng chữ: <span class="a4-val a4-italic">${esc(amountWords)}</span></div>
+          <div class="a4-row">Số tiền (Bằng số): <span class="a4-val a4-bold">${esc(amountNum ? `${amountNum} ${currency}` : '')}</span> &nbsp;&nbsp;Bằng chữ: <span class="a4-val">${esc(amountWords)}</span></div>
         </div>
         <div class="a4-date-line">${formatDateLine(form, false)}</div>
         <table class="a4-sign-table cols-4">
@@ -109,7 +109,7 @@ window.DocTemplates = (() => {
     `;
   }
 
-  // Tab 3: GIẤY BIÊN NHẬN NHẬN TIỀN CÔNG TÁC PHÍ (4 vị trí ký)
+  // Tab 3: GIẤY BIÊN NHẬN NHẬN TIỀN CÔNG TÁC PHÍ (Bằng chữ thẳng)
   function renderTravelReceiptHtml(form, formIdx, defaultProposerSig, interactive) {
     const unitLines = getUnitLines(form);
     const amountNum = window.AppUtils.formatNumberVN(form.amount);
@@ -141,7 +141,7 @@ window.DocTemplates = (() => {
           <div class="a4-row">Lý do đi công tác: <span class="a4-val">${esc(form.reason || '')}</span></div>
           <div class="a4-row">Thời gian: <span class="a4-val">${timeLine}</span></div>
           <div class="a4-row">Số tiền (bằng số): <span class="a4-val a4-bold">${esc(amountNum ? `${amountNum} ${currency}` : '')}</span></div>
-          <div class="a4-row">Bằng chữ: <span class="a4-val a4-italic">${esc(amountWords)}</span></div>
+          <div class="a4-row">Bằng chữ: <span class="a4-val">${esc(amountWords)}</span></div>
         </div>
         <div class="a4-date-line">${formatDateLine(form, true)}</div>
         <table class="a4-sign-table cols-4">
@@ -169,7 +169,7 @@ window.DocTemplates = (() => {
     `;
   }
 
-  // Tab 4: GIẤY ĐỀ NGHỊ TẠM ỨNG (3 vị trí ký: Kế toán | Thủ quỹ | Người đề nghị)
+  // Tab 4: GIẤY ĐỀ NGHỊ TẠM ỨNG (Bằng chữ thẳng)
   function renderAdvanceRequestHtml(form, formIdx, defaultProposerSig, interactive) {
     const unitLines = getUnitLines(form);
     const amountNum = window.AppUtils.formatNumberVN(form.amount);
@@ -190,7 +190,7 @@ window.DocTemplates = (() => {
         <div class="a4-body">
           <div class="a4-row">Họ và tên: <span class="a4-val">${esc(form.fullName || '')}</span></div>
           <div class="a4-row">Lý do tạm ứng: <span class="a4-val">${esc(form.reason || '')}</span></div>
-          <div class="a4-row">Số tiền (bằng số): <span class="a4-val a4-bold">${esc(amountNum ? `${amountNum} ${currency}` : '')}</span> &nbsp;&nbsp;Bằng chữ: <span class="a4-val a4-italic">${esc(amountWords)}</span></div>
+          <div class="a4-row">Số tiền (bằng số): <span class="a4-val a4-bold">${esc(amountNum ? `${amountNum} ${currency}` : '')}</span> &nbsp;&nbsp;Bằng chữ: <span class="a4-val">${esc(amountWords)}</span></div>
         </div>
         <div class="a4-date-line">${formatDateLine(form, false)}</div>
         <table class="a4-sign-table cols-3">
@@ -294,7 +294,7 @@ window.DocTemplates = (() => {
     for (let i = 0; i < formsList.length; i += perPage) {
       const slice = formsList.slice(i, i + perPage);
       const inner = slice.map((f, idx) => `
-        <div class="a4-slot ${perPage === 2 ? 'slot-half' : 'slot-full'} ${idx === 1 ? 'slot-second' : ''}">
+        <div class="a4-slot ${perPage === 2 ? 'slot-half' : 'slot-full'} ${idx === 1 ? 'slot-second' : ''}" data-preview-form-idx="${i + idx}">
           ${renderSingleForm(tabId, f, i + idx, defaultProposerSig, interactive)}
         </div>
       `).join(perPage === 2 && slice.length === 2 ? '<div class="a4-cut-line"></div>' : '');

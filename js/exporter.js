@@ -120,7 +120,7 @@ window.DocExporter = (() => {
       if (!dataUrl) return null;
       const bytes = window.AppUtils.dataUrlToUint8Array(dataUrl);
       const dims = await getImageDimensions(dataUrl);
-      const fit = fitBox(dims.w, dims.h, 118, 52);
+      const fit = fitBox(dims.w, dims.h, 128, 66);
       return new ImageRun({ data: bytes, transformation: fit });
     }
 
@@ -143,16 +143,16 @@ window.DocExporter = (() => {
           new TableRow({
             children: [
               new TableCell({
-                width: { size: 48, type: WidthType.PERCENTAGE },
+                width: { size: 56, type: WidthType.PERCENTAGE },
                 borders: NO_BORDERS,
                 children: unitLines.map((line) => new Paragraph({
                   alignment: AlignmentType.CENTER,
                   spacing: { after: 20 },
-                  children: [new TextRun({ text: line.toUpperCase(), bold: true, font: FONT, size: 22 })]
+                  children: [new TextRun({ text: line.toUpperCase(), bold: true, font: FONT, size: 20 })]
                 }))
               }),
               new TableCell({
-                width: { size: 52, type: WidthType.PERCENTAGE },
+                width: { size: 44, type: WidthType.PERCENTAGE },
                 borders: NO_BORDERS,
                 verticalAlign: VerticalAlign.CENTER,
                 children: titleLines.map((tLine) => new Paragraph({
@@ -195,7 +195,7 @@ window.DocExporter = (() => {
           spacing: { before: 60, after: 40 },
           children: [
             new TextRun({ text: 'Bằng chữ: ', font: FONT, size: SIZE }),
-            new TextRun({ text: amountWords, italics: true, font: FONT, size: SIZE })
+            new TextRun({ text: amountWords, font: FONT, size: SIZE })
           ]
         }));
       } else if (tabId === 'tab4') {
@@ -207,7 +207,7 @@ window.DocExporter = (() => {
             new TextRun({ text: 'Số tiền (bằng số): ', font: FONT, size: SIZE }),
             new TextRun({ text: amountNum ? `${amountNum} ${currency}` : '', bold: true, font: FONT, size: SIZE }),
             new TextRun({ text: '   Bằng chữ: ', font: FONT, size: SIZE }),
-            new TextRun({ text: amountWords, italics: true, font: FONT, size: SIZE })
+            new TextRun({ text: amountWords, font: FONT, size: SIZE })
           ]
         }));
       } else {
@@ -220,7 +220,7 @@ window.DocExporter = (() => {
             new TextRun({ text: 'Số tiền (Bằng số): ', font: FONT, size: SIZE }),
             new TextRun({ text: amountNum ? `${amountNum} ${currency}` : '', bold: true, font: FONT, size: SIZE }),
             new TextRun({ text: '   Bằng chữ: ', font: FONT, size: SIZE }),
-            new TextRun({ text: amountWords, italics: true, font: FONT, size: SIZE })
+            new TextRun({ text: amountWords, font: FONT, size: SIZE })
           ]
         }));
       }
@@ -259,7 +259,7 @@ window.DocExporter = (() => {
           children: [
             run
               ? new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 40, after: 40 }, children: [run] })
-              : new Paragraph({ spacing: { before: 340, after: 200 }, children: [new TextRun({ text: ' ', font: FONT, size: SIZE })] })
+              : new Paragraph({ spacing: { before: 560, after: 340 }, children: [new TextRun({ text: ' ', font: FONT, size: SIZE })] })
           ]
         }));
       }
@@ -546,7 +546,7 @@ window.DocExporter = (() => {
         addMergedRow(`Lý do đi công tác: ${form.reason || ''}`);
         addMergedRow(`Thời gian: ${timeText}`);
         addMergedRow(`Số tiền (bằng số): ${amountNum ? `${amountNum} ${currency}` : ''}`, true);
-        addMergedRow(`Bằng chữ: ${amountWords}`, false, true);
+        addMergedRow(`Bằng chữ: ${amountWords}`, false, false);
       } else if (tabId === 'tab4') {
         addMergedRow(`Họ và tên: ${form.fullName || ''}`);
         addMergedRow(`Lý do tạm ứng: ${form.reason || ''}`);
@@ -587,11 +587,11 @@ window.DocExporter = (() => {
         const sigDataUrl = window.DocTemplates.resolveSlotSignature(form, slot.key, signatureDataUrl);
         if (sigDataUrl) {
           const imgId = wb.addImage({ base64: sigDataUrl, extension: 'png' });
-          ws.addImage(imgId, { tl: { col: slot.colNum + 0.12, row: rowIdx + 0.2 }, ext: { width: 112, height: 50 } });
+          ws.addImage(imgId, { tl: { col: slot.colNum + 0.12, row: rowIdx + 0.2 }, ext: { width: 120, height: 64 } });
         }
       });
 
-      rowIdx += 4;
+      rowIdx += 5;
       if (form.showSignerNames) {
         sigSlots.forEach((slot) => {
           ws.getCell(`${slot.colLetter}${rowIdx}`).value = slot.name;
