@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'qtdt-cache-';
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.1.0';
 const CACHE_NAME = `${CACHE_PREFIX}${APP_VERSION}`;
 
 const CORE_ASSETS = [
@@ -7,15 +7,15 @@ const CORE_ASSETS = [
   './index.html',
   './manifest.json',
   './assets/icon.svg',
-  './css/styles.css?v=3.0.0',
-  './js/config.js?v=3.0.0',
-  './js/utils.js?v=3.0.0',
-  './js/db.js?v=3.0.0',
-  './js/sync.js?v=3.0.0',
-  './js/templates.js?v=3.0.0',
-  './js/exporter.js?v=3.0.0',
-  './js/schedule.js?v=3.0.0',
-  './js/app.js?v=3.0.0'
+  './css/styles.css?v=3.1.0',
+  './js/config.js?v=3.1.0',
+  './js/utils.js?v=3.1.0',
+  './js/db.js?v=3.1.0',
+  './js/sync.js?v=3.1.0',
+  './js/templates.js?v=3.1.0',
+  './js/exporter.js?v=3.1.0',
+  './js/schedule.js?v=3.1.0',
+  './js/app.js?v=3.1.0'
 ];
 
 self.addEventListener('install', (event) => {
@@ -46,18 +46,17 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  // Tuyệt đối không cache API, version.json, Apps Script hay R2
   if (
     event.request.method !== 'GET' ||
     url.pathname.includes('/api/') ||
     url.pathname.endsWith('version.json') ||
     url.hostname.includes('script.google.com') ||
-    url.hostname.includes('r2.cloudflarestorage.com')
+    url.hostname.includes('r2.cloudflarestorage.com') ||
+    url.hostname.includes('openstreetmap.org')
   ) {
     return;
   }
 
-  // Network-first với no-cache cho HTML/CSS/JS để luôn lấy bản mới nhất ngay khi có mạng
   const isCodeAsset =
     event.request.mode === 'navigate' ||
     url.pathname.endsWith('.html') ||
