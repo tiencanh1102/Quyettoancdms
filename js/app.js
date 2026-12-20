@@ -24,6 +24,8 @@
     allowanceRules: JSON.parse(JSON.stringify(CFG.DEFAULT_ALLOWANCE_RULES)),
     audits: [],
     pendingAudits: [],
+    tombstones: [],
+    loginAnimBusy: false,
     presets: {
       names: [],
       defaultName: '',
@@ -273,6 +275,7 @@
     state.records = await DB.get('records', []);
     state.schedules = await DB.get('schedules', []);
     state.audits = await DB.get('audits', []);
+    state.tombstones = await DB.get('tombstones', []);
 
     if (localStorage.getItem('qtdt_theme') === 'dark') {
       document.body.classList.add('dark-mode');
@@ -306,10 +309,28 @@
     await DB.set('positionsConfig', state.positionsConfig);
     await DB.set('allowanceRules', state.allowanceRules);
     await DB.set('audits', state.audits);
+    await DB.set('tombstones', state.tombstones);
     if (state.currentUser) {
       await DB.set(`presets_${state.currentUser.id}`, state.presets);
     }
     if (markSyncDirty) SYNC.markDirty();
+  }
+
+  function addTombstone(kind, id, ownerId) {
+    if (!kind || !id) return;
+    const now = Date.now();
+    state.tombstones = (state.tombstones || []).filter((t) => !(t.kind === kind && t.id === id));
+    state.tombstones.push({ kind, id, ownerId: ownerId || (state.currentUser ? state.currentUser.id : ''), deletedAt: now });
+  }
+
+  async function triggerImmediateSyncUp() {
+    if (!state.currentUser) return;
+    if (!SYNC.getActiveScriptEndpoint()) return;
+    if (!SYNC.isDeviceSyncedForUser(state.currentUser.id)) return;
+    await SYNC.syncUp(state.currentUser, buildSyncPayload, {
+      forceImmediate: true,
+      onDataMerged: mergeRemoteData
+    });
   }
 
   function getUserVisibleRecords(tabId = null) {
@@ -363,8 +384,62 @@
   }
 
   // ==================== SYNC MERGE & PAYLOAD ====================
-  async function mergeRemoteData(data) {
+  function mergeTombstonesList(localList, remoteList) {
+    const map = new Map();
+    [...(localList || []), ...(remoteList || [])].forEach((t) => {
+      if (!t || !t.kind || !t.id) return;
+      const k = `${t.kind}:${t.id}`;
+      const prev = map.get(k);
+      if (!prev || (Number(t.deletedAt) || 0) > (Number(prev.deletedAt) || 0)) {
+        map.set(k, { kind: t.kind, id: t.id, ownerId: t.ownerId || '', deletedAt: Number(t.deletedAt) || Date.now() });
+      }
+    });
+    return Array.from(map.values());
+  }
+
+  function mergeRecordsTwoWay(localList, remoteList, tombMap, kind) {
+    const byId = new Map();
+    const localMap = new Map();
+    (localList || []).forEach((item) => {
+      if (item && item.id) {
+        byId.set(item.id, item);
+        localMap.set(item.id, item);
+      }
+    });
+
+    (remoteList || []).forEach((r) => {
+      if (!r || !r.id) return;
+      const localItem = localMap.get(r.id);
+      const rTs = Number(r.updatedAt) || 0;
+      const lTs = localItem ? (Number(localItem.updatedAt) || 0) : -1;
+      let chosen = rTs >= lTs ? { ...r } : { ...localItem };
+
+      if (kind === 'record' && localItem && Array.isArray(localItem.attachments) && Array.isArray(chosen.attachments)) {
+        chosen.attachments = chosen.attachments.map((att) => {
+          if (att.dataUrl) return att;
+          const oldAtt = localItem.attachments.find((x) => x.id === att.id);
+          return oldAtt && oldAtt.dataUrl ? { ...att, dataUrl: oldAtt.dataUrl } : att;
+        });
+      }
+      byId.set(r.id, chosen);
+    });
+
+    const out = [];
+    byId.forEach((item, id) => {
+      const tomb = tombMap.get(`${kind}:${id}`);
+      if (tomb && tomb.deletedAt >= (Number(item.updatedAt) || 0)) return;
+      out.push(item);
+    });
+    out.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+    return out;
+  }
+
+  async function mergeRemoteData(data, opts = {}) {
     if (!data) return;
+
+    state.tombstones = mergeTombstonesList(state.tombstones, data.tombstones || []);
+    const tombMap = new Map(state.tombstones.map((t) => [`${t.kind}:${t.id}`, t]));
+
     if (Array.isArray(data.users) && data.users.length > 0) {
       const localMap = new Map(state.users.map((u) => [u.id, u]));
       state.users = data.users.map((ru) => {
@@ -377,25 +452,31 @@
         if (refreshed) state.currentUser = refreshed;
       }
     }
+
+    let recordsChanged = false;
     if (Array.isArray(data.records)) {
-      const mapLocal = new Map(state.records.map((r) => [r.id, r]));
-      state.records = data.records.map((r) => {
-        const old = mapLocal.get(r.id);
-        if (old && old.attachments && r.attachments) {
-          r.attachments = r.attachments.map((att) => {
-            const oldAtt = old.attachments.find((x) => x.id === att.id);
-            return oldAtt && oldAtt.dataUrl ? { ...att, dataUrl: oldAtt.dataUrl } : att;
-          });
-        }
-        return r;
-      });
+      const prevSig = JSON.stringify(state.records.map((x) => `${x.id}:${x.updatedAt}`));
+      state.records = mergeRecordsTwoWay(state.records, data.records, tombMap, 'record');
+      const nextSig = JSON.stringify(state.records.map((x) => `${x.id}:${x.updatedAt}`));
+      recordsChanged = (prevSig !== nextSig);
     }
+
+    let schedulesChanged = false;
     if (Array.isArray(data.schedules)) {
-      state.schedules = data.schedules;
+      const prevSchSig = JSON.stringify(state.schedules.map((x) => `${x.id}:${x.updatedAt}`));
+      state.schedules = mergeRecordsTwoWay(state.schedules, data.schedules, tombMap, 'schedule');
+      const nextSchSig = JSON.stringify(state.schedules.map((x) => `${x.id}:${x.updatedAt}`));
+      schedulesChanged = (prevSchSig !== nextSchSig);
     }
+
     if (data.lecturerTable && Array.isArray(data.lecturerTable.columns)) {
-      state.lecturerTable = data.lecturerTable;
+      const rTs = Number(data.lecturerTable.updatedAt) || 0;
+      const lTs = Number(state.lecturerTable.updatedAt) || 0;
+      if (!lTs || rTs >= lTs) {
+        state.lecturerTable = data.lecturerTable;
+      }
     }
+
     if (data.positionsConfig && (data.positionsConfig.CDMS || data.positionsConfig.AMSCT)) {
       state.positionsConfig = {
         CDMS: { ...CFG.DEFAULT_POSITIONS.CDMS, ...(data.positionsConfig.CDMS || {}) },
@@ -417,11 +498,23 @@
     await persistAll(false);
     renderHeaderIdentity();
     updateNotifyBadge();
-    if (state.currentUser) renderActiveTab();
+
+    if (state.currentUser) {
+      if (state.activeTab === 'tab5' && (schedulesChanged || opts.isInitialPull)) {
+        renderTab5Workspace();
+      } else if (state.activeTab !== 'tab5' && (recordsChanged || opts.isInitialPull)) {
+        renderHistoryPanel(state.activeTab);
+      }
+    }
   }
 
   async function buildSyncPayload() {
-    const lightRecords = state.records.map((r) => ({
+    const uid = state.currentUser ? state.currentUser.id : '';
+    const isAdmin = isCurrentUserAdmin();
+    const scopedRecords = isAdmin ? state.records : state.records.filter((r) => r.ownerId === uid);
+    const scopedSchedules = isAdmin ? state.schedules : state.schedules.filter((s) => s.ownerId === uid);
+
+    const lightRecords = scopedRecords.map((r) => ({
       ...r,
       attachments: (r.attachments || []).map((a) => ({
         id: a.id,
@@ -436,10 +529,11 @@
     return {
       users: state.users,
       records: lightRecords,
-      schedules: state.schedules,
+      schedules: scopedSchedules,
+      tombstones: state.tombstones || [],
       lecturerTable: state.lecturerTable,
-      positionsConfig: isCurrentUserAdmin() ? state.positionsConfig : undefined,
-      allowanceRules: isCurrentUserAdmin() ? state.allowanceRules : undefined,
+      positionsConfig: isAdmin ? state.positionsConfig : undefined,
+      allowanceRules: isAdmin ? state.allowanceRules : undefined,
       presets: state.presets,
       newAudits
     };
@@ -466,40 +560,71 @@
     const logoImg = document.getElementById('loginLogoImg');
     const nameEl = document.getElementById('loginBrandName');
     const unitEl = document.getElementById('loginBrandUnit');
+    const titleEl = document.getElementById('loginSelectTitle');
+    const badgeEl = document.getElementById('loginVerifyBadge');
 
     logoImg.src = admin.logo || './assets/icon.svg';
-    nameEl.textContent = (admin.displayName || '').trim();
-    nameEl.classList.toggle('hidden', !nameEl.textContent);
+    nameEl.textContent = CFG.LOGIN_BRAND_TITLE || 'I OFFICE CDMS';
+    nameEl.classList.remove('hidden');
     unitEl.textContent = (admin.unitName || '').trim();
     unitEl.classList.toggle('hidden', !unitEl.textContent);
 
-    const listEl = document.getElementById('accountPillList');
-    listEl.innerHTML = state.users.map((u) => `
-      <button type="button" class="account-pill ${state.selectedLoginUserId === u.id ? 'selected' : ''}" data-uid="${U.escapeHtml(u.id)}">
-        <span class="account-pill-name">${U.escapeHtml(u.displayName || u.id)}</span>
-        <span class="account-pill-badge ${u.role === 'admin' ? 'admin' : ''}">${u.role === 'admin' ? 'Quản trị' : 'Thành viên'}</span>
-      </button>
-    `).join('');
-
-    listEl.querySelectorAll('.account-pill').forEach((btn) => {
-      btn.onclick = () => {
-        state.selectedLoginUserId = btn.dataset.uid;
-        state.pinBuffer = '';
-        renderLoginScreen();
-        renderPinPadState();
-      };
-    });
-
     if (!state.selectedLoginUserId && state.users.length === 1) {
       state.selectedLoginUserId = state.users[0].id;
-      listEl.querySelector('.account-pill')?.classList.add('selected');
     }
+
+    const selectedUser = state.users.find((u) => u.id === state.selectedLoginUserId);
+    const listEl = document.getElementById('accountPillList');
+
+    if (selectedUser) {
+      if (titleEl) titleEl.classList.add('hidden');
+      if (badgeEl) {
+        badgeEl.classList.remove('hidden', 'is-verified', 'is-error', 'is-verifying');
+      }
+      listEl.innerHTML = `
+        <div class="selected-account-row">
+          <div class="account-pill selected">
+            <span class="account-pill-name">${U.escapeHtml(selectedUser.displayName || selectedUser.id)}</span>
+          </div>
+          ${state.users.length > 1 ? `
+          <button type="button" id="switchAccountBtn" class="switch-acc-btn" title="Đổi tài khoản">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>
+          </button>` : ''}
+        </div>
+      `;
+      const swBtn = document.getElementById('switchAccountBtn');
+      if (swBtn) {
+        swBtn.onclick = () => {
+          if (state.loginAnimBusy) return;
+          state.selectedLoginUserId = null;
+          state.pinBuffer = '';
+          renderLoginScreen();
+        };
+      }
+    } else {
+      if (titleEl) titleEl.classList.remove('hidden');
+      if (badgeEl) badgeEl.classList.add('hidden');
+      listEl.innerHTML = state.users.map((u) => `
+        <button type="button" class="account-pill" data-uid="${U.escapeHtml(u.id)}">
+          <span class="account-pill-name">${U.escapeHtml(u.displayName || u.id)}</span>
+        </button>
+      `).join('');
+
+      listEl.querySelectorAll('.account-pill').forEach((btn) => {
+        btn.onclick = () => {
+          state.selectedLoginUserId = btn.dataset.uid;
+          state.pinBuffer = '';
+          renderLoginScreen();
+        };
+      });
+    }
+
     renderPinPadState();
   }
 
   function renderPinPadState(errorMsg = '') {
     const pinSec = document.getElementById('pinSection');
-    const dotsEl = document.getElementById('pinDots');
+    const slotsEl = document.getElementById('pinSlots');
     const errEl = document.getElementById('pinErrorLine');
     const user = state.users.find((u) => u.id === state.selectedLoginUserId);
 
@@ -510,9 +635,12 @@
     pinSec.classList.remove('hidden');
 
     const targetLen = Math.max(6, Math.min(12, Number(user.pinLen) || 6));
-    dotsEl.innerHTML = Array.from({ length: targetLen }, (_, i) =>
-      `<span class="pin-dot ${i < state.pinBuffer.length ? 'filled' : ''}"></span>`
-    ).join('');
+    slotsEl.classList.remove('shake-error');
+    slotsEl.innerHTML = Array.from({ length: targetLen }, (_, i) => {
+      const isFilled = i < state.pinBuffer.length;
+      const isActive = i === state.pinBuffer.length;
+      return `<div class="pin-slot ${isFilled ? 'filled' : ''} ${isActive ? 'is-active' : ''}">${isFilled ? '<span class="slot-dot"></span>' : ''}</div>`;
+    }).join('');
 
     if (user.lockUntil && user.lockUntil > Date.now()) {
       const mins = Math.ceil((user.lockUntil - Date.now()) / 60000);
@@ -523,6 +651,7 @@
   }
 
   async function handlePinDigit(digit) {
+    if (state.loginAnimBusy) return;
     const user = state.users.find((u) => u.id === state.selectedLoginUserId);
     if (!user) return;
 
@@ -543,15 +672,44 @@
     renderPinPadState('');
 
     if (state.pinBuffer.length === targetLen) {
+      state.loginAnimBusy = true;
+      const badgeEl = document.getElementById('loginVerifyBadge');
+      const slotsEl = document.getElementById('pinSlots');
+      if (badgeEl) badgeEl.classList.add('is-verifying');
+
       const candidateHash = await U.hashPin(state.pinBuffer, user.pinSalt || '');
       if (candidateHash === user.pinHash) {
         user.failedAttempts = 0;
         user.lockUntil = 0;
         await DB.set('users', state.users);
+
+        if (badgeEl) {
+          badgeEl.classList.remove('is-verifying', 'is-error');
+          badgeEl.classList.add('is-verified');
+        }
+        const slotEls = slotsEl ? Array.from(slotsEl.querySelectorAll('.pin-slot')) : [];
+        slotEls.forEach((slot, idx) => {
+          setTimeout(() => {
+            slot.classList.add('wave-success');
+          }, idx * 55);
+        });
+
+        await new Promise((r) => setTimeout(r, Math.min(620, slotEls.length * 55 + 320)));
+        state.loginAnimBusy = false;
         await enterAppSession(user);
       } else {
         user.failedAttempts = (user.failedAttempts || 0) + 1;
+        if (badgeEl) {
+          badgeEl.classList.remove('is-verifying');
+          badgeEl.classList.add('is-error');
+        }
+        if (slotsEl) slotsEl.classList.add('shake-error');
+        await new Promise((r) => setTimeout(r, 380));
+
         state.pinBuffer = '';
+        state.loginAnimBusy = false;
+        if (badgeEl) badgeEl.classList.remove('is-error');
+
         if (user.failedAttempts >= CFG.MAX_LOGIN_ATTEMPTS) {
           user.lockUntil = Date.now() + CFG.LOCKOUT_DURATION_MS;
           await DB.set('users', state.users);
@@ -600,7 +758,6 @@
     }
   }
 
-  // V3.1 FIXED: Tự động kéo đồng bộ chiều XUỐNG ngay cả trên thiết bị mới / đăng nhập lần đầu (vẫn khoá chặt chiều LÊN cho tới khi kéo xong 100%!)
   async function enterAppSession(user, isRestore = false) {
     state.currentUser = user;
     state.pinBuffer = '';
@@ -630,15 +787,17 @@
       });
     }
 
-    // Luôn kiểm tra Cloudflare Secrets Proxy (/api/sync) ngay lập tức
     await SYNC.detectCloudflareProxy();
     const syncStatus = SYNC.evaluateInitialStatus(user);
     if (syncStatus === 'needs_initial_pull' || syncStatus === 'synced') {
-      // Kéo dữ liệu từ máy chủ xuống ngay lập tức (khi đang needs_initial_pull, chiều đẩy LÊN bị khoá tuyệt đối!)
       const wasFirstPull = (syncStatus === 'needs_initial_pull');
-      const ok = await SYNC.syncDown(user, mergeRemoteData);
-      if (ok && wasFirstPull) {
-        showToast('Đã tự động đồng bộ dữ liệu từ máy chủ & mở khoá đồng bộ 2 chiều!', 'success', 3200);
+      const res = await SYNC.syncDown(user, mergeRemoteData);
+      if (res && res.ok) {
+        if (wasFirstPull) {
+          showToast('Đã đồng bộ dữ liệu từ máy chủ & mở khoá đồng bộ 2 chiều!', 'success', 3200);
+        }
+      } else if (res && res.error && !res.busy) {
+        showToast(`Lỗi đồng bộ: ${res.error}`, 'error', 4800);
       }
     }
     SYNC.startAutoLoop(() => state.currentUser, mergeRemoteData, buildSyncPayload);
@@ -1197,107 +1356,322 @@
   }
 
   // ==================== V3.1 FULLSCREEN A4 VIEWER (2-ROW FIXED HEADER + 2-FINGER PINCH-ZOOM/PAN + CLICK-TO-SIGN) ====================
-  function openFullA4ViewerModal(tabId) {
-    let viewerZoom = window.innerWidth <= 820 ? Math.max(0.44, Number(((window.innerWidth - 36) / 794).toFixed(2))) : 1.0;
+  // ==================== VIDEO-1 PARTICLE DISSOLVE UPLOAD ANIMATION ====================
+  function playUploadParticleAnimation(previewDataUrl, fileName, totalFiles = 1) {
+    return new Promise((resolve) => {
+      const root = document.getElementById('uploadFxRoot');
+      if (!root) return resolve();
 
-    function renderViewer() {
-      const ed = ensureEditor(tabId);
-      const sig = state.currentUser ? state.currentUser.signature : '';
-      const html = TPL.renderDocumentPagesHtml(
-        tabId,
-        ed.forms,
-        ed.layoutMode,
-        sig,
-        ed.hasAttachments ? ed.attachments : [],
-        ed.singleAttHalf,
-        true
-      );
-      const pctText = `${Math.round(viewerZoom * 100)}%`;
-
-      // V3.1: Hàng 1 tiêu đề 1 dòng duy nhất; Hàng 2 là thanh tỉ lệ + nút Xuất + nút Đóng luôn cố định dễ bấm!
-      const customHeaderHtml = `
-        <div class="viewer-head-row1">
-          <h3 class="viewer-head-title-1line">🔍 Xem phóng to khổ giấy A4 — Bấm ô ký để ký tay</h3>
-        </div>
-        <div class="viewer-head-row2">
-          <div class="viewer-zoom-bar">
-            <button type="button" class="btn btn-xs btn-glass" id="viewerZoomOutBtn" title="Thu nhỏ">−</button>
-            <span class="viewer-zoom-label" id="viewerZoomLabel">${pctText}</span>
-            <button type="button" class="btn btn-xs btn-glass" id="viewerZoomInBtn" title="Phóng to">+</button>
-            <button type="button" class="btn btn-xs btn-glass" id="viewerZoomResetBtn" title="Tỷ lệ 100%">100%</button>
-          </div>
-          <div class="viewer-head-actions">
-            <button type="button" class="btn btn-xs btn-primary" id="viewerQuickExportBtn">📤 Xuất</button>
-            <button type="button" class="btn btn-xs btn-danger" data-close-modal>✕ Đóng</button>
+      root.innerHTML = `
+        <div class="upload-fx-backdrop">
+          <div class="upload-fx-card">
+            <canvas id="uploadFxCanvas" class="upload-fx-canvas" width="360" height="195"></canvas>
+            <div id="uploadFxStatus" class="upload-fx-status">Đang tải lên 0%...</div>
+            <div class="upload-fx-sub">${U.escapeHtml(totalFiles > 1 ? `${fileName} (+${totalFiles - 1} tệp)` : fileName)}</div>
           </div>
         </div>
       `;
 
-      openModal({
-        title: '',
-        customHeaderHtml,
-        size: 'modal-a4-viewer',
-        bodyClass: 'a4-viewer-viewport',
-        bodyHtml: `<div class="a4-viewer-stage" id="a4ViewerStage">${html}</div>`,
-        onMount: (root) => {
-          const viewport = root.querySelector('.a4-viewer-viewport');
-          const stage = root.querySelector('#a4ViewerStage');
-          stage.style.setProperty('--viewer-zoom', String(viewerZoom));
+      const canvas = root.querySelector('#uploadFxCanvas');
+      const statusEl = root.querySelector('#uploadFxStatus');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
 
-          const updateZoom = (next) => {
-            viewerZoom = Math.max(0.35, Math.min(2.2, Number(next.toFixed(2))));
-            stage.style.setProperty('--viewer-zoom', String(viewerZoom));
-            const lbl = root.querySelector('#viewerZoomLabel');
-            if (lbl) lbl.textContent = `${Math.round(viewerZoom * 100)}%`;
-          };
+      const thumbW = 66;
+      const thumbH = 92;
+      const thumbX = (W - thumbW) / 2;
+      const thumbY = 12;
 
-          root.querySelector('#viewerZoomOutBtn').onclick = () => updateZoom(viewerZoom - 0.12);
-          root.querySelector('#viewerZoomInBtn').onclick = () => updateZoom(viewerZoom + 0.12);
-          root.querySelector('#viewerZoomResetBtn').onclick = () => updateZoom(window.innerWidth <= 820 ? Math.max(0.44, (window.innerWidth - 36) / 794) : 1.0);
-          root.querySelector('#viewerQuickExportBtn').onclick = () => {
+      const barX = 18;
+      const barY = 136;
+      const barW = W - 36;
+      const barH = 34;
+
+      const img = new Image();
+      let imgLoaded = false;
+      img.onload = () => { imgLoaded = true; };
+      if (previewDataUrl) img.src = previewDataUrl;
+
+      const particles = [];
+      const palette = ['#0f172a', '#1e293b', '#2563eb', '#3b82f6', '#0ea5e9', '#64748b'];
+      const DURATION = 1350;
+      const startTime = performance.now();
+      let finished = false;
+
+      function spawnParticles(dissolveY, fillX) {
+        for (let i = 0; i < 6; i++) {
+          const sx = thumbX + Math.random() * thumbW;
+          const sy = dissolveY + (Math.random() - 0.5) * 8;
+          particles.push({
+            x: sx,
+            y: sy,
+            vx: (Math.random() - 0.5) * 1.4,
+            vy: 1.5 + Math.random() * 2.2,
+            tx: Math.max(barX + 6, Math.min(barX + barW - 6, fillX + (Math.random() - 0.5) * 16)),
+            ty: barY + 4 + Math.random() * (barH - 8),
+            size: 1.8 + Math.random() * 2.4,
+            color: palette[Math.floor(Math.random() * palette.length)],
+            life: 0,
+            maxLife: 24 + Math.random() * 18
+          });
+        }
+      }
+
+      function drawRoundedRect(c, x, y, w, h, r) {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.arcTo(x + w, y, x + w, y + h, r);
+        c.arcTo(x + w, y + h, x, y + h, r);
+        c.arcTo(x, y + h, x, y, r);
+        c.arcTo(x, y, x + w, y, r);
+        c.closePath();
+      }
+
+      function frame(now) {
+        const elapsed = now - startTime;
+        const p = Math.min(1, elapsed / DURATION);
+        const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        const pct = Math.round(eased * 100);
+
+        ctx.clearRect(0, 0, W, H);
+
+        const remainRatio = Math.max(0, 1 - eased);
+        const remainH = thumbH * remainRatio;
+        const dissolveY = thumbY + remainH;
+
+        if (remainH > 2) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(thumbX - 2, thumbY - 2, thumbW + 4, remainH + 2);
+          ctx.clip();
+          drawRoundedRect(ctx, thumbX, thumbY, thumbW, thumbH, 10);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fill();
+          ctx.clip();
+          if (imgLoaded) {
+            ctx.drawImage(img, thumbX, thumbY, thumbW, thumbH);
+          } else {
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(thumbX, thumbY, thumbW, thumbH);
+          }
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        const fillW = barW * eased;
+        ctx.save();
+        drawRoundedRect(ctx, barX, barY, barW, barH, 12);
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        if (fillW > 2) {
+          ctx.save();
+          drawRoundedRect(ctx, barX, barY, Math.max(12, fillW), barH, 12);
+          ctx.clip();
+          if (imgLoaded) {
+            ctx.drawImage(img, barX, barY, barW, barH);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
+            ctx.fillRect(barX, barY, fillW, barH);
+          } else {
+            const grad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
+            grad.addColorStop(0, '#38bdf8');
+            grad.addColorStop(0.5, '#2563eb');
+            grad.addColorStop(1, '#10b981');
+            ctx.fillStyle = grad;
+            ctx.fillRect(barX, barY, fillW, barH);
+          }
+          ctx.restore();
+        }
+        ctx.restore();
+
+        if (p < 0.96) {
+          spawnParticles(dissolveY, barX + fillW);
+        }
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.life++;
+          const t = pt.life / pt.maxLife;
+          if (t >= 1) {
+            particles.splice(i, 1);
+            continue;
+          }
+          pt.x += (pt.tx - pt.x) * 0.11 + pt.vx;
+          pt.y += (pt.ty - pt.y) * 0.12 + pt.vy * (1 - t);
+          ctx.globalAlpha = Math.max(0, 1 - t * 0.9);
+          ctx.fillStyle = pt.color;
+          ctx.fillRect(pt.x, pt.y, pt.size, pt.size);
+        }
+        ctx.globalAlpha = 1;
+
+        if (p >= 1) {
+          const cx = W / 2;
+          const cy = 62;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+          ctx.fillStyle = '#10b981';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(cx - 10, cy + 1);
+          ctx.lineTo(cx - 2, cy + 9);
+          ctx.lineTo(cx + 11, cy - 8);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3.6;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+
+          if (!finished) {
+            finished = true;
+            statusEl.textContent = 'Đính kèm tệp chứng từ thành công';
+            statusEl.classList.add('done');
+            setTimeout(() => {
+              root.innerHTML = '';
+              resolve();
+            }, 560);
+          }
+          return;
+        } else {
+          statusEl.textContent = `Đang đính kèm tệp chứng từ... ${pct}%`;
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // ==================== V3.2 UNIFIED SCALED A4 VIEWER (FIXES MOBILE LEFT-PAN CUTOFF & TEXT CLIPPING!) ====================
+  function openScaledA4Modal({ title, htmlPages, tabId = null, interactive = false, onAfterSign = null }) {
+    const A4_PX_W = 794;
+    const A4_PX_H = 1123;
+    const fitMobileScale = Number(Math.max(0.36, Math.min(1.0, (window.innerWidth - 36) / A4_PX_W)).toFixed(2));
+    let viewerScale = window.innerWidth <= 820 ? fitMobileScale : 0.95;
+
+    function wrapPagesWithScaledShells(rawHtml) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = rawHtml;
+      const pages = Array.from(tmp.querySelectorAll('.a4-page'));
+      if (pages.length === 0) return rawHtml;
+      return pages.map((pg) => `<div class="a4-scaled-shell">${pg.outerHTML}</div>`).join('');
+    }
+
+    function applyScaleToShells(stageEl, scale) {
+      stageEl.style.setProperty('--viewer-scale', String(scale));
+      stageEl.querySelectorAll('.a4-scaled-shell').forEach((shell) => {
+        const pg = shell.querySelector('.a4-page');
+        if (!pg) return;
+        const naturalW = pg.offsetWidth || A4_PX_W;
+        const naturalH = pg.scrollHeight || pg.offsetHeight || A4_PX_H;
+        shell.style.width = `${Math.ceil(naturalW * scale)}px`;
+        shell.style.height = `${Math.ceil(naturalH * scale)}px`;
+      });
+    }
+
+    const customHeaderHtml = `
+      <div class="viewer-head-row1">
+        <h3 class="viewer-head-title-1line">${U.escapeHtml(title)}</h3>
+      </div>
+      <div class="viewer-head-row2">
+        <div class="viewer-zoom-bar">
+          <button type="button" class="btn btn-xs btn-glass" id="viewerZoomOutBtn" title="Thu nhỏ">−</button>
+          <span class="viewer-zoom-label" id="viewerZoomLabel">${Math.round(viewerScale * 100)}%</span>
+          <button type="button" class="btn btn-xs btn-glass" id="viewerZoomInBtn" title="Phóng to">+</button>
+          <button type="button" class="btn btn-xs btn-glass" id="viewerZoomResetBtn" title="Vừa màn hình">Vừa</button>
+        </div>
+        <div class="viewer-head-actions">
+          ${tabId ? '<button type="button" class="btn btn-xs btn-primary" id="viewerQuickExportBtn">📤 Xuất</button>' : ''}
+          <button type="button" class="btn btn-xs btn-danger" data-close-modal>✕ Đóng</button>
+        </div>
+      </div>
+    `;
+
+    openModal({
+      title: '',
+      customHeaderHtml,
+      size: 'modal-a4-viewer',
+      bodyClass: 'a4-viewer-viewport',
+      bodyHtml: `<div class="a4-viewer-stage" id="a4ViewerStage">${wrapPagesWithScaledShells(htmlPages)}</div>`,
+      onMount: (root) => {
+        const viewport = root.querySelector('.a4-viewer-viewport');
+        const stage = root.querySelector('#a4ViewerStage');
+
+        const updateScale = (next, anchorMidX = null, anchorMidY = null) => {
+          const prev = viewerScale;
+          viewerScale = Math.max(0.32, Math.min(2.2, Number(next.toFixed(2))));
+          const ratio = viewerScale / (prev || 1);
+          applyScaleToShells(stage, viewerScale);
+          if (anchorMidX !== null && anchorMidY !== null) {
+            viewport.scrollLeft = Math.max(0, (viewport.scrollLeft + anchorMidX) * ratio - anchorMidX);
+            viewport.scrollTop = Math.max(0, (viewport.scrollTop + anchorMidY) * ratio - anchorMidY);
+          }
+          const lbl = root.querySelector('#viewerZoomLabel');
+          if (lbl) lbl.textContent = `${Math.round(viewerScale * 100)}%`;
+        };
+
+        requestAnimationFrame(() => applyScaleToShells(stage, viewerScale));
+
+        root.querySelector('#viewerZoomOutBtn').onclick = () => updateScale(viewerScale - 0.12);
+        root.querySelector('#viewerZoomInBtn').onclick = () => updateScale(viewerScale + 0.12);
+        root.querySelector('#viewerZoomResetBtn').onclick = () => {
+          updateScale(window.innerWidth <= 820 ? fitMobileScale : 1.0);
+          viewport.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
+        };
+
+        const expBtn = root.querySelector('#viewerQuickExportBtn');
+        if (expBtn && tabId) {
+          expBtn.onclick = () => {
             closeModal();
             openExportPopup(tabId);
           };
+        }
 
-          // 2-finger pinch-zoom & pan inside the A4 Viewer Viewport (1-finger tap opens direct sign popup without conflict!)
-          let pinchInitDist = 0;
-          let pinchInitZoom = viewerZoom;
-          let lastMid = null;
-          let suppressSignClickUntil = 0;
+        let pinchInitDist = 0;
+        let pinchInitScale = viewerScale;
+        let lastMid = null;
+        let suppressSignClickUntil = 0;
 
-          viewport.addEventListener('touchstart', (e) => {
-            if (e.touches.length === 2) {
-              const t0 = e.touches[0], t1 = e.touches[1];
-              pinchInitDist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
-              pinchInitZoom = viewerZoom;
-              lastMid = { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 };
-              suppressSignClickUntil = Date.now() + 500;
+        viewport.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 2) {
+            const t0 = e.touches[0], t1 = e.touches[1];
+            pinchInitDist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+            pinchInitScale = viewerScale;
+            lastMid = { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 };
+            suppressSignClickUntil = Date.now() + 500;
+          }
+        }, { passive: true });
+
+        viewport.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 2 && pinchInitDist > 0) {
+            e.preventDefault();
+            const t0 = e.touches[0], t1 = e.touches[1];
+            const dist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+            const mid = { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 };
+            const vpRect = viewport.getBoundingClientRect();
+            updateScale(pinchInitScale * (dist / pinchInitDist), mid.x - vpRect.left, mid.y - vpRect.top);
+            if (lastMid) {
+              viewport.scrollLeft -= (mid.x - lastMid.x);
+              viewport.scrollTop -= (mid.y - lastMid.y);
             }
-          }, { passive: true });
+            lastMid = mid;
+            suppressSignClickUntil = Date.now() + 400;
+          }
+        }, { passive: false });
 
-          viewport.addEventListener('touchmove', (e) => {
-            if (e.touches.length === 2 && pinchInitDist > 0) {
-              e.preventDefault();
-              const t0 = e.touches[0], t1 = e.touches[1];
-              const dist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
-              const mid = { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 };
-              updateZoom(pinchInitZoom * (dist / pinchInitDist));
-              if (lastMid) {
-                viewport.scrollLeft -= (mid.x - lastMid.x);
-                viewport.scrollTop -= (mid.y - lastMid.y);
-              }
-              lastMid = mid;
-              suppressSignClickUntil = Date.now() + 400;
-            }
-          }, { passive: false });
+        viewport.addEventListener('touchend', (e) => {
+          if (e.touches.length < 2) {
+            pinchInitDist = 0;
+            lastMid = null;
+          }
+        }, { passive: true });
 
-          viewport.addEventListener('touchend', (e) => {
-            if (e.touches.length < 2) {
-              pinchInitDist = 0;
-              lastMid = null;
-            }
-          }, { passive: true });
-
+        if (interactive && tabId) {
           stage.querySelectorAll('[data-sign-slot]').forEach((el) => {
             el.onclick = () => {
               if (Date.now() < suppressSignClickUntil) return;
@@ -1306,15 +1680,34 @@
               const label = el.dataset.signLabel || slotKey;
               openDirectSignModal(tabId, fIdx, slotKey, label, () => {
                 renderFormTabWorkspace(tabId);
-                renderViewer();
+                if (typeof onAfterSign === 'function') onAfterSign();
               });
             };
           });
         }
-      });
-    }
+      }
+    });
+  }
 
-    renderViewer();
+  function openFullA4ViewerModal(tabId) {
+    const ed = ensureEditor(tabId);
+    const sig = state.currentUser ? state.currentUser.signature : '';
+    const html = TPL.renderDocumentPagesHtml(
+      tabId,
+      ed.forms,
+      ed.layoutMode,
+      sig,
+      ed.hasAttachments ? ed.attachments : [],
+      ed.singleAttHalf,
+      true
+    );
+    openScaledA4Modal({
+      title: '✍️ Xem và Ký — Bấm vào ô trống dưới chức vụ để ký tay',
+      htmlPages: html,
+      tabId,
+      interactive: true,
+      onAfterSign: () => openFullA4ViewerModal(tabId)
+    });
   }
 
   // ==================== ACTIVE TAB RENDERER ====================
@@ -1620,7 +2013,7 @@
             <!-- Ngày tháng năm ký -->
             <div class="field-group">
               <label class="field-label">5. Ngày tháng năm lập phiếu</label>
-              <div class="form-row-3">
+              <div class="date-row-3">
                 <input class="input-ctl" id="f_dateDay" placeholder="Ngày" value="${U.escapeHtml(form.dateDay)}" />
                 <input class="input-ctl" id="f_dateMonth" placeholder="Tháng" value="${U.escapeHtml(form.dateMonth)}" />
                 <input class="input-ctl" id="f_dateYear" placeholder="Năm" value="${U.escapeHtml(form.dateYear)}" />
@@ -2155,8 +2548,7 @@
       attachInput.onchange = async () => {
         const files = Array.from(attachInput.files || []);
         if (!files.length) return;
-        showToast(`Đang xử lý ${files.length} tệp chứng từ...`, 'info', 2000);
-        let r2Count = 0;
+        const newlyAdded = [];
         for (const file of files) {
           try {
             if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
@@ -2164,25 +2556,26 @@
               for (const pg of pdfPages) {
                 const attObj = { id: U.generateId('att'), ...pg, r2Key: '', r2Url: '' };
                 await DB.saveBlob(attObj.id, attObj.dataUrl, { name: attObj.name, mime: attObj.mime });
-                const up = await SYNC.uploadAttachmentToR2(attObj, state.currentUser.id);
-                if (up.uploaded) { attObj.r2Key = up.r2Key; attObj.r2Url = up.r2Url; r2Count++; }
                 ed.attachments.push(attObj);
+                newlyAdded.push(attObj);
               }
             } else if (file.type.startsWith('image/')) {
-              const comp = await U.compressImageFile(file);
+              const comp = await U.compressImageFile(file, CFG.MAX_IMAGE_SIZE_BYTES);
               const attObj = { id: U.generateId('att'), name: file.name, ...comp, r2Key: '', r2Url: '' };
               await DB.saveBlob(attObj.id, attObj.dataUrl, { name: attObj.name, mime: attObj.mime });
-              const up = await SYNC.uploadAttachmentToR2(attObj, state.currentUser.id);
-              if (up.uploaded) { attObj.r2Key = up.r2Key; attObj.r2Url = up.r2Url; r2Count++; }
               ed.attachments.push(attObj);
+              newlyAdded.push(attObj);
             }
           } catch (err) {
             showToast(`Lỗi tệp ${file.name}: ${err.message}`, 'error');
           }
         }
         attachInput.value = '';
-        renderFormTabWorkspace(tabId);
-        showToast(r2Count > 0 ? `Đã đính kèm và đồng bộ ${r2Count} tệp lên Cloudflare R2!` : 'Đã đính kèm chứng từ thành công!', 'success');
+        if (newlyAdded.length > 0) {
+          await playUploadParticleAnimation(newlyAdded[0].dataUrl, newlyAdded[0].name, newlyAdded.length);
+          renderFormTabWorkspace(tabId);
+          showToast('Đính kèm tệp chứng từ thành công', 'success', 2800);
+        }
       };
     }
 
@@ -2200,10 +2593,26 @@
     document.querySelectorAll('[data-del-att]').forEach((b) => {
       b.onclick = () => {
         const idx = Number(b.dataset.delAtt);
-        showConfirmDelete('Xoá tệp chứng từ này khỏi biểu mẫu?', async () => {
+        showConfirmDelete('Xoá tệp chứng từ này khỏi biểu mẫu (đồng thời xoá trên R2 nếu đã lưu)?', async () => {
           const [removed] = ed.attachments.splice(idx, 1);
-          if (removed) await DB.deleteBlob(removed.id);
+          if (removed) {
+            await DB.deleteBlob(removed.id);
+            if (removed.r2Key || removed.r2Url) {
+              await SYNC.deleteAttachmentFromR2(removed.r2Key || removed.r2Url);
+            }
+            const editId = state.editingRecordId[tabId];
+            if (editId) {
+              const rec = state.records.find((r) => r.id === editId);
+              if (rec && Array.isArray(rec.attachments)) {
+                rec.attachments = rec.attachments.filter((a) => a.id !== removed.id);
+                rec.updatedAt = Date.now();
+                await persistAll(true);
+                triggerImmediateSyncUp();
+              }
+            }
+          }
           renderFormTabWorkspace(tabId);
+          showToast('Đã xoá tệp đính kèm', 'success');
         });
       };
     });
@@ -2249,6 +2658,34 @@
     const totalAmount = ed.forms.reduce((s, f) => s + U.parseNumberVN(f.amount), 0);
 
     const existingId = state.editingRecordId[tabId];
+    const oldRec = existingId ? state.records.find((r) => r.id === existingId) : null;
+
+    const finalAttachments = [];
+    if (ed.hasAttachments && ed.attachments.length > 0) {
+      for (const att of ed.attachments) {
+        const copy = { ...att };
+        if (!copy.r2Key && copy.dataUrl) {
+          const up = await SYNC.uploadAttachmentToR2(copy, state.currentUser.id);
+          if (up.uploaded) {
+            copy.r2Key = up.r2Key;
+            copy.r2Url = up.r2Url;
+            att.r2Key = up.r2Key;
+            att.r2Url = up.r2Url;
+          }
+        }
+        finalAttachments.push(copy);
+      }
+    }
+
+    if (oldRec && Array.isArray(oldRec.attachments)) {
+      const keepIds = new Set(finalAttachments.map((a) => a.id));
+      for (const oldAtt of oldRec.attachments) {
+        if (!keepIds.has(oldAtt.id) && (oldAtt.r2Key || oldAtt.r2Url)) {
+          SYNC.deleteAttachmentFromR2(oldAtt.r2Key || oldAtt.r2Url);
+        }
+      }
+    }
+
     const rec = {
       id: existingId || U.generateId('rec'),
       ownerId: state.currentUser.id,
@@ -2260,7 +2697,7 @@
       hasAttachments: ed.hasAttachments,
       singleAttHalf: ed.singleAttHalf,
       forms: JSON.parse(JSON.stringify(ed.forms)),
-      attachments: ed.hasAttachments ? ed.attachments.map((a) => ({ ...a })) : [],
+      attachments: finalAttachments,
       totalAmount,
       currency: first.currency || 'VNĐ',
       updatedAt: Date.now()
@@ -2274,6 +2711,7 @@
     const tabName = (CFG.TABS.find((t) => t.id === tabId) || {}).name || tabId;
     await recordAudit(existingId ? 'edit' : 'export', `${actionLabel} [${tabName}] - ${unitShort} - ${U.formatNumberVN(totalAmount)} ${rec.currency} (${first.reason || 'Không ghi chú'})`, { recordId: rec.id, tabId });
     renderHistoryPanel(tabId);
+    triggerImmediateSyncUp();
     return rec;
   }
 
@@ -2446,11 +2884,11 @@
         if (!rec) return;
         const atts = await hydrateAttachments(rec.attachments || []);
         const html = TPL.renderDocumentPagesHtml(tabId, rec.forms, rec.layoutMode, state.currentUser.signature, atts, rec.singleAttHalf, false);
-        openModal({
-          title: 'Xem lại hồ sơ A4',
-          size: 'modal-a4-viewer',
-          bodyClass: 'a4-viewer-body',
-          bodyHtml: html
+        openScaledA4Modal({
+          title: '👁 Xem lại hồ sơ lịch sử',
+          htmlPages: html,
+          tabId: null,
+          interactive: false
         });
       };
     });
@@ -2516,14 +2954,24 @@
     panel.querySelectorAll('[data-rec-del]').forEach((b) => {
       b.onclick = () => {
         const id = b.dataset.recDel;
-        showConfirmDelete('Bạn có chắc chắn muốn xoá hồ sơ quyết toán này khỏi lịch sử?', async () => {
+        showConfirmDelete('Bạn có chắc chắn muốn xoá hồ sơ quyết toán này (đồng thời xoá tệp đính kèm trên R2)?', async () => {
           const rec = state.records.find((r) => r.id === id);
+          if (rec && Array.isArray(rec.attachments)) {
+            for (const att of rec.attachments) {
+              await DB.deleteBlob(att.id);
+              if (att.r2Key || att.r2Url) {
+                await SYNC.deleteAttachmentFromR2(att.r2Key || att.r2Url);
+              }
+            }
+          }
+          addTombstone('record', id, rec ? rec.ownerId : state.currentUser.id);
           state.records = state.records.filter((r) => r.id !== id);
           if (state.editingRecordId[tabId] === id) state.editingRecordId[tabId] = null;
           await persistAll(true);
           await recordAudit('delete', `Xoá hồ sơ lịch sử [${tabId}] (${rec?.forms?.[0]?.reason || id})`);
           renderHistoryPanel(tabId);
-          showToast('Đã xoá hồ sơ', 'success');
+          triggerImmediateSyncUp();
+          showToast('Đã xoá hồ sơ & tệp đính kèm liên quan', 'success');
         });
       };
     });
@@ -2635,7 +3083,9 @@
         bindInner();
 
         root.querySelector('#saveLecTableBtn').onclick = async () => {
+          tbl.updatedAt = Date.now();
           await persistAll(true);
+          triggerImmediateSyncUp();
           await recordAudit('edit', `Cập nhật bảng Giảng viên phí dùng chung (${tbl.rows.length} dòng)`);
           closeModal();
           showToast('Đã lưu bảng Giảng viên phí!', 'success');
@@ -2715,6 +3165,7 @@
     }
     await persistAll(true);
     await recordAudit('export', `${isAuto ? 'Tự động chốt' : 'Xuất'} Lịch công tác Tháng ${String(month).padStart(2, '0')}/${year} sang lịch sử`);
+    triggerImmediateSyncUp();
     return hist;
   }
 
@@ -2978,10 +3429,13 @@
       b.onclick = () => {
         const id = b.dataset.shDel;
         showConfirmDelete('Xoá bản lịch sử Lịch công tác này?', async () => {
+          const item = state.schedules.find((s) => s.id === id);
+          addTombstone('schedule', id, item ? item.ownerId : state.currentUser.id);
           state.schedules = state.schedules.filter((s) => s.id !== id);
           if (state.schedEditingHistoryId === id) state.schedEditingHistoryId = null;
           await persistAll(true);
           renderTab5Workspace();
+          triggerImmediateSyncUp();
           showToast('Đã xoá lịch sử công tác', 'success');
         });
       };
@@ -4037,8 +4491,9 @@
       if (s.status === 'unlinked') {
         await SYNC.detectCloudflareProxy();
         if (SYNC.getActiveScriptEndpoint() && state.currentUser) {
-          const ok = await SYNC.syncDown(state.currentUser, mergeRemoteData);
-          if (ok) showToast('Đồng bộ dữ liệu từ máy chủ thành công!', 'success');
+          const r0 = await SYNC.syncDown(state.currentUser, mergeRemoteData);
+          if (r0 && r0.ok) showToast('Đồng bộ dữ liệu từ máy chủ thành công! Đã mở khoá đồng bộ 2 chiều.', 'success');
+          else if (r0 && r0.error) showToast(`Lỗi đồng bộ: ${r0.error}`, 'error', 4500);
           return;
         }
         if (isCurrentUserAdmin()) {
@@ -4050,12 +4505,23 @@
         return;
       }
       if (!state.currentUser) return;
-      if (s.status === 'needs_initial_pull') {
-        const ok = await SYNC.syncDown(state.currentUser, mergeRemoteData);
-        if (ok) showToast('Đồng bộ dữ liệu từ máy chủ thành công! Đã mở khoá đồng bộ 2 chiều.', 'success');
+      if (s.status === 'needs_initial_pull' || !SYNC.isDeviceSyncedForUser(state.currentUser.id)) {
+        const rPull = await SYNC.syncDown(state.currentUser, mergeRemoteData);
+        if (rPull && rPull.ok) {
+          showToast('Đồng bộ dữ liệu từ máy chủ thành công! Đã mở khoá đồng bộ 2 chiều.', 'success', 3200);
+        } else if (rPull && rPull.error) {
+          showToast(`Không thể đồng bộ xuống: ${rPull.error}`, 'error', 4800);
+        }
       } else {
-        const okUp = await SYNC.syncUp(state.currentUser, buildSyncPayload);
-        if (okUp) await SYNC.syncDown(state.currentUser, mergeRemoteData);
+        const rUp = await SYNC.syncUp(state.currentUser, buildSyncPayload, {
+          forceImmediate: true,
+          onDataMerged: mergeRemoteData
+        });
+        if (rUp && rUp.ok) {
+          showToast('Đã đồng bộ 2 chiều hoàn tất!', 'success', 2000);
+        } else if (rUp && rUp.error && !rUp.busy) {
+          showToast(`Lỗi đồng bộ lên: ${rUp.error}`, 'error', 4500);
+        }
       }
     };
 
@@ -4106,7 +4572,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.1.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.2.0').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

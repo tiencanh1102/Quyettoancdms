@@ -488,52 +488,85 @@ window.AppUtils = (() => {
     return { deviceName, ip, summary: `${deviceName} | IP: ${ip}` };
   }
 
-  // Smart Image Compression: keeps text super sharp while ensuring size <= 5MB (target ~600KB-1.8MB for fast sync)
+  // V3.2 Smart Image Compression:
+  // - Ảnh <= 3MB: giữ nguyên 100% chất lượng gốc (không nén lại).
+  // - Ảnh > 3MB: tự động nén thông minh xuống <= 3MB vẫn đảm bảo độ nét, rõ chữ.
   function compressImageFile(file, maxBytes = window.APP_CONFIG.MAX_IMAGE_SIZE_BYTES) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('Không đọc được tệp ảnh'));
       reader.onload = () => {
         const dataUrl = reader.result;
-        if (file.size <= maxBytes && file.size <= 1.5 * 1024 * 1024 && file.type !== 'image/heic') {
+        if (file.size <= maxBytes && file.type !== 'image/heic') {
           const img = new Image();
-          img.onload = () => resolve({ dataUrl, width: img.width, height: img.height, mime: file.type || 'image/jpeg', size: file.size });
-          img.onerror = () => resolve({ dataUrl, width: 1200, height: 1600, mime: file.type || 'image/jpeg', size: file.size });
+          img.onload = () => resolve({
+            dataUrl,
+            width: img.width,
+            height: img.height,
+            mime: file.type || 'image/jpeg',
+            size: file.size,
+            compressed: false
+          });
+          img.onerror = () => resolve({
+            dataUrl,
+            width: 1200,
+            height: 1600,
+            mime: file.type || 'image/jpeg',
+            size: file.size,
+            compressed: false
+          });
           img.src = dataUrl;
           return;
         }
         const img = new Image();
         img.onerror = () => reject(new Error('Tệp ảnh không hợp lệ'));
         img.onload = () => {
-          const maxDim = 2200; // High enough for razor-sharp invoice text
-          let { width, height } = img;
+          let maxDim = 2600;
+          let width = img.width;
+          let height = img.height;
           if (width > maxDim || height > maxDim) {
             const ratio = Math.min(maxDim / width, maxDim / height);
             width = Math.round(width * ratio);
             height = Math.round(height * ratio);
           }
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, width, height);
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'high';
-          ctx.drawImage(img, 0, 0, width, height);
 
-          let quality = 0.88;
-          let outUrl = canvas.toDataURL('image/jpeg', quality);
-          while (outUrl.length * 0.75 > maxBytes && quality > 0.45) {
-            quality -= 0.08;
-            outUrl = canvas.toDataURL('image/jpeg', quality);
+          const renderScaled = (w, h, q) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, w, h);
+            return canvas.toDataURL('image/jpeg', q);
+          };
+
+          let quality = 0.92;
+          let outUrl = renderScaled(width, height, quality);
+          let estBytes = Math.round(((outUrl.length - outUrl.indexOf(',') - 1) * 3) / 4);
+
+          while (estBytes > maxBytes && quality > 0.52) {
+            quality -= 0.06;
+            outUrl = renderScaled(width, height, quality);
+            estBytes = Math.round(((outUrl.length - outUrl.indexOf(',') - 1) * 3) / 4);
           }
+
+          while (estBytes > maxBytes && Math.max(width, height) > 1400) {
+            width = Math.round(width * 0.85);
+            height = Math.round(height * 0.85);
+            outUrl = renderScaled(width, height, Math.max(0.68, quality));
+            estBytes = Math.round(((outUrl.length - outUrl.indexOf(',') - 1) * 3) / 4);
+          }
+
           resolve({
             dataUrl: outUrl,
             width,
             height,
             mime: 'image/jpeg',
-            size: Math.round(outUrl.length * 0.75)
+            size: estBytes,
+            compressed: true
           });
         };
         img.src = dataUrl;

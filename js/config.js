@@ -1,11 +1,12 @@
 window.APP_CONFIG = {
-  APP_VERSION: '3.1.0',
+  APP_VERSION: '3.2.0',
   APP_NAME: 'Quyết toán & Theo dõi Đào tạo',
+  LOGIN_BRAND_TITLE: 'I OFFICE CDMS',
   SESSION_DURATION_MS: 8 * 60 * 60 * 1000, // 8 giờ
   LOCKOUT_DURATION_MS: 2 * 60 * 60 * 1000, // 2 giờ
   MAX_LOGIN_ATTEMPTS: 5,
   SYNC_INTERVAL_MS: 10000, // 10 giây
-  MAX_IMAGE_SIZE_BYTES: 5 * 1024 * 1024, // 5MB
+  MAX_IMAGE_SIZE_BYTES: 3 * 1024 * 1024, // 3MB: dưới 3MB giữ nguyên, trên 3MB nén xuống <= 3MB giữ nét
   DEFAULT_ADMIN: {
     id: 'admin',
     role: 'admin',
