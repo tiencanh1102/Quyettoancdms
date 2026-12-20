@@ -14,7 +14,7 @@
   --danger: #ef4444;
   --success: #10b981;
   --warning: #f59e0b;
-  --sidebar-w: 218px;
+  --sidebar-w: 176px;
   --sidebar-collapsed-w: 68px;
   --header-h: 66px;
   --radius-xl: 22px;
@@ -447,7 +447,7 @@ body.dark-mode .header-line-2 { color: #7dd3fc; }
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
-  width: 158px;
+  width: 162px;
   flex-shrink: 0;
 }
 
@@ -973,7 +973,7 @@ body.sidebar-collapsed .sidebar-collapse-btn span {
   background: rgba(16, 185, 129, 0.09);
   border: 1px solid rgba(16, 185, 129, 0.3);
   font-family: "Times New Roman", Times, serif;
-  font-style: italic;
+  font-style: normal;
   font-size: 15px;
   color: var(--text-main);
   min-height: 38px;
@@ -1130,8 +1130,8 @@ body.dark-mode .course-chip-box label { color: #c4b5fd; }
 }
 .a4-cut-line { border-top: 1px dashed #94a3b8; margin: 6mm 0 8mm; }
 .a4-header-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-.a4-unit-cell { width: 48%; text-align: center; vertical-align: top; font-size: 11pt; padding-right: 8px; }
-.a4-title-cell { width: 52%; text-align: center; vertical-align: middle; }
+.a4-unit-cell { width: 56%; text-align: center; vertical-align: top; font-size: 10pt; padding-right: 6px; }
+.a4-title-cell { width: 44%; text-align: center; vertical-align: middle; }
 .a4-doc-title { font-weight: 700; font-size: 14pt; text-transform: uppercase; line-height: 1.3; }
 .a4-body { margin-top: 10px; }
 .a4-row { margin-bottom: 6px; text-align: justify; }
@@ -1144,15 +1144,15 @@ body.dark-mode .course-chip-box label { color: #c4b5fd; }
 .a4-sign-table th { font-weight: 700; font-size: 12pt; padding: 2px 4px; }
 
 .a4-sig-space {
-  height: 62px;
+  height: 88px;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
 }
 .a4-sig-img {
-  max-height: 58px;
-  max-width: 145px;
+  max-height: 78px;
+  max-width: 156px;
   object-fit: contain;
 }
 /* Interactive click-to-sign zone ONLY visible in web preview (hidden in PDF export) */
@@ -1712,4 +1712,295 @@ body.resizing-split {
   .a4-viewer-body {
     padding: 10px !important;
   }
+}
+
+
+/* ==================== V3.1 REFINEMENTS ==================== */
+/* Sidebar exact vertical alignment with header 4-icon cluster (162px + 14px = 176px) */
+.right-sidebar {
+  padding: 12px 10px;
+}
+.side-tab-btn {
+  gap: 8px;
+  padding: 10px 9px;
+  font-size: 12.8px;
+  border-radius: 13px;
+}
+.side-tab-icon {
+  width: 21px;
+  height: 21px;
+}
+
+/* A4 Unit 3 exact lines (AMSCT never wraps to 4th line) */
+.a4-unit-line {
+  font-weight: 700;
+  text-transform: uppercase;
+  line-height: 1.26;
+  white-space: nowrap;
+}
+.a4-slot.slot-half {
+  min-height: 130mm;
+}
+
+/* Tab 2 single-row toolbar: 1 mẫu/trang | 2 mẫu/trang | Giảng viên phí */
+.tab-tools-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: 1px;
+}
+.tab-tools-row .seg-control {
+  flex-shrink: 0;
+}
+.tab-tools-row .seg-btn {
+  padding: 6px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tab-tools-row .btn {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+/* Icon list picker button beside Name / Destination / Reason */
+.list-pick-btn {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1.5px solid var(--input-border);
+  background: var(--glass-strong);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+.list-pick-btn:hover {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+.field-label-1line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Destination Allowance Auto-Detect Banner (Tab 3) */
+.dest-allowance-bar {
+  margin-top: 7px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.08);
+}
+.dest-allowance-bar.is-warn {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.11);
+}
+.dest-allowance-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.dest-tier-btn {
+  border: 1px solid var(--input-border);
+  background: var(--glass-strong);
+  color: var(--text-main);
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.dest-tier-btn.active {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+
+/* Responsive Container Query inside Split Left Pane so "6. Thời gian công tác" auto-collapses smoothly when preview expands */
+.split-left-pane {
+  container-type: inline-size;
+  container-name: leftpane;
+}
+.trip-time-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.trip-time-grid.is-single {
+  grid-template-columns: 1fr;
+}
+.trip-time-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.trip-time-tag {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.trip-time-row .day-btn {
+  padding: 6px 8px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.trip-time-row .m-inp {
+  width: 52px;
+  min-width: 44px;
+  padding: 6px 4px;
+  text-align: center;
+  font-size: 13px;
+}
+.trip-time-row .y-inp {
+  width: 68px;
+  min-width: 58px;
+  padding: 6px 4px;
+  text-align: center;
+  font-size: 13px;
+}
+
+@container leftpane (max-width: 560px) {
+  .trip-time-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .card-header-bar {
+    gap: 7px;
+  }
+}
+
+/* Preset Picker Modal List */
+.picker-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--glass-strong);
+  border: 1px solid var(--input-border);
+  margin-bottom: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.picker-item-row:hover {
+  border-color: var(--primary);
+  background: rgba(37, 99, 235, 0.08);
+}
+.picker-item-text {
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+/* ==================== V3.1 MOBILE & DESKTOP FULLSCREEN A4 VIEWER (2-ROW FIXED HEADER + 2-FINGER PINCH/PAN) ==================== */
+.modal-box.modal-a4-viewer .modal-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 10px 14px;
+  flex-shrink: 0;
+}
+.viewer-head-row1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.viewer-head-title-1line {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.viewer-head-row2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.viewer-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.a4-viewer-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+  background: rgba(148, 163, 184, 0.24);
+  padding: 14px;
+  touch-action: pan-x pan-y;
+  overscroll-behavior: contain;
+}
+.a4-viewer-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  transform-origin: top center;
+  transition: transform 0.04s linear;
+}
+.a4-viewer-stage .a4-page {
+  zoom: var(--viewer-zoom, 1);
+  flex-shrink: 0;
+}
+
+/* Multi-touch zoom & pan viewport inside Direct Touch Signature Modal */
+.sig-pad-wrap {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  background: #f8fafc;
+}
+.sig-pad-inner {
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  transform-origin: 0 0;
+  will-change: transform;
+  position: relative;
+}
+.sig-gesture-hint {
+  position: absolute;
+  bottom: 6px;
+  right: 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #475569;
+  background: rgba(255, 255, 255, 0.88);
+  padding: 2px 7px;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 4;
+}
+.sig-pad-badge {
+  z-index: 4;
 }
