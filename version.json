@@ -1,5 +1,5 @@
 {
-  "version": "3.6.0",
+  "version": "3.7.0",
   "buildDate": "2026-12-21",
-  "notes": "V3.6.0: Tích hợp bộ tính công thức kiểu Excel (=100+50, =400-(10+20+10), nhân *, chia /, luỹ thừa ^, phần trăm %, và các hàm Excel cơ bản SUM, AVERAGE, MIN, MAX, COUNT, PRODUCT, ROUND, ROUNDUP, ROUNDDOWN, INT, ABS, SQRT, POWER, MOD, IF cùng tham chiếu ô C1, C1:C5) cho Popup Tạo bảng chi tiết, Ô Lý do, Ô Số tiền, Bảng Giảng viên phí và Lịch công tác."
+  "notes": "V3.7.0: Tự động mở rộng ô Lý do khi viết nhiều chữ; giữ nguyên xuống dòng tương ứng trên biểu mẫu (A4/PDF/Word/Excel) & canh lề đều hai bên; chèn icon bảng trực tiếp trong ô Lý do hỗ trợ nhập chữ bên dưới và tạo không giới hạn bảng 1, 2, 3, 4...; xuất tên file chuẩn 'Tên tab DD.MM.YYYY' (VD: Chi phí đi lớp 21.12.2026); hiển thị dòng lựa chọn 'Giữ lại dữ liệu đã xuất' / 'Xoá dữ liệu nhập mới' ngay sau khi bấm Lưu hoặc Xuất dữ liệu."
 }
