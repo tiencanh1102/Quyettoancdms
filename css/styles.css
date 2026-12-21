@@ -2954,3 +2954,80 @@ body.dark-mode .reason-suggest-head { color: #93c5fd; }
   background: #ef4444;
   color: #fff;
 }
+
+
+/* ==================== V3.6 EXCEL FORMULA BAR & LIVE PREVIEW ==================== */
+.formula-hint-bar {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 11px;
+  font-size: 12.2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--text-main);
+  animation: iosDropdownIn 0.2s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.formula-hint-bar.is-error {
+  border-color: rgba(239, 68, 68, 0.42);
+  background: rgba(239, 68, 68, 0.08);
+  color: #dc2626;
+}
+.formula-hint-expr {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+  background: rgba(37, 99, 235, 0.1);
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+.formula-hint-res {
+  font-weight: 800;
+  color: #059669;
+  font-size: 13px;
+}
+body.dark-mode .formula-hint-res { color: #34d399; }
+body.dark-mode .formula-hint-expr { color: #93c5fd; }
+
+.rt-formula-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+  padding: 6px 11px;
+  border-radius: 11px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  font-size: 12px;
+}
+.rt-formula-banner.is-active {
+  background: rgba(37, 99, 235, 0.11);
+  border-color: rgba(37, 99, 235, 0.42);
+}
+.rt-formula-banner.is-error {
+  background: rgba(239, 68, 68, 0.09);
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #dc2626;
+}
+.rt-col-letter {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--primary);
+  background: rgba(37, 99, 235, 0.12);
+  padding: 1px 5px;
+  border-radius: 5px;
+  margin-bottom: 2px;
+}
+.formula-cell-editing {
+  color: var(--primary) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  background: rgba(37, 99, 235, 0.07) !important;
+}
