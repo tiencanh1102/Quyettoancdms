@@ -469,11 +469,606 @@ window.AppUtils = (() => {
     return idx >= 0 ? idx : (columns.length >= 3 ? 2 : -1);
   }
 
+
+  // ==================== V3.6: BỘ TÍNH CÔNG THỨC & HÀM CƠ BẢN KIỂU EXCEL ====================
+  const EXCEL_FUNC_NAMES = new Set([
+    'SUM', 'AVERAGE', 'AVG', 'MIN', 'MAX', 'COUNT', 'PRODUCT',
+    'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'INT', 'ABS', 'SQRT', 'POWER', 'MOD', 'IF'
+  ]);
+
+  function parseFormulaNumberToken(rawNum, commaAsDecimal) {
+    let s = String(rawNum || '').trim();
+    if (!s) return NaN;
+    const dotCount = (s.match(/\./g) || []).length;
+    const commaCount = (s.match(/,/g) || []).length;
+
+    if (dotCount > 1 && commaCount === 0) {
+      // VD: 1.500.000 -> 1500000
+      s = s.replace(/\./g, '');
+    } else if (dotCount >= 1 && commaCount === 1 && s.indexOf('.') < s.indexOf(',')) {
+      // Định dạng VN: 1.500,25 -> 1500.25
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else if (commaCount > 1 && dotCount === 0) {
+      // VD: 1,500,000 -> 1500000
+      s = s.replace(/,/g, '');
+    } else if (dotCount === 1 && commaCount === 0) {
+      const [intPart, fracPart] = s.split('.');
+      // Ở web tài chính VN: 150.000 hay 1.200 (phần nguyên != 0 và đúng 3 số sau dấu chấm) là phân cách hàng nghìn
+      if (fracPart.length === 3 && intPart !== '0' && intPart.length >= 1) {
+        s = intPart + fracPart;
+      }
+    } else if (commaCount === 1 && dotCount === 0) {
+      const [intPart, fracPart] = s.split(',');
+      if (!commaAsDecimal && fracPart.length === 3 && intPart !== '0') {
+        s = intPart + fracPart;
+      } else {
+        s = `${intPart}.${fracPart}`;
+      }
+    }
+    const val = Number(s);
+    return Number.isFinite(val) ? val : NaN;
+  }
+
+  function excelColNameToIndex(colStr) {
+    const s = String(colStr || '').toUpperCase();
+    let idx = 0;
+    for (let i = 0; i < s.length; i++) {
+      idx = idx * 26 + (s.charCodeAt(i) - 64);
+    }
+    return idx - 1;
+  }
+
+  function excelIndexToColName(idx) {
+    let n = Number(idx) + 1;
+    let out = '';
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      out = String.fromCharCode(65 + rem) + out;
+      n = Math.floor((n - 1) / 26);
+    }
+    return out;
+  }
+
+  function resolveTableCellNumericValue(colIdx, rowIdx, tableContext, visited) {
+    if (!tableContext || !Array.isArray(tableContext.rows)) return 0;
+    if (rowIdx < 0 || rowIdx >= tableContext.rows.length || colIdx < 0) return 0;
+    if (colIdx === 0) return rowIdx + 1; // Cột A là TT (1, 2, 3...)
+    const key = `${rowIdx}:${colIdx}`;
+    if (visited.has(key)) return 0; // Tránh vòng lặp vô hạn
+    const row = tableContext.rows[rowIdx];
+    const raw = row && row[colIdx] !== undefined ? String(row[colIdx]).trim() : '';
+    if (!raw) return 0;
+    if (raw.startsWith('=')) {
+      const nextVisited = new Set(visited);
+      nextVisited.add(key);
+      const sub = evaluateExcelFormula(raw, tableContext, nextVisited);
+      return sub.ok ? sub.value : 0;
+    }
+    const parsed = parseFormulaNumberToken(raw.replace(/\s+/g, ''), true);
+    if (!Number.isNaN(parsed)) return parsed;
+    return parseNumberVN(raw);
+  }
+
+  function tokenizeExcelExpression(expr) {
+    const normalized = String(expr || '')
+      .replace(/[×·]/g, '*')
+      .replace(/[÷]/g, '/')
+      .replace(/[–—−]/g, '-');
+
+    const hasSemicolon = normalized.includes(';');
+    const tokens = [];
+    let i = 0;
+    const n = normalized.length;
+    let funcParenDepth = 0;
+    const parenIsFunc = [];
+
+    while (i < n) {
+      const ch = normalized[i];
+      if (/\s/.test(ch)) { i++; continue; }
+
+      // So sánh 2 ký tự
+      const two = normalized.slice(i, i + 2);
+      if (two === '<=' || two === '>=' || two === '<>' || two === '!=') {
+        tokens.push({ type: 'op', value: two });
+        i += 2;
+        continue;
+      }
+
+      // Số (có thể chứa dấu . hoặc dấu , nếu ngoài hàm hoặc khi dùng ; phân tách đối số)
+      if (/\d/.test(ch)) {
+        const allowCommaInNum = hasSemicolon || funcParenDepth === 0;
+        let j = i;
+        while (j < n) {
+          const c = normalized[j];
+          if (/\d/.test(c)) {
+            j++;
+          } else if (c === '.' && j + 1 < n && /\d/.test(normalized[j + 1])) {
+            j++;
+          } else if (allowCommaInNum && c === ',' && j + 1 < n && /\d/.test(normalized[j + 1])) {
+            j++;
+          } else {
+            break;
+          }
+        }
+        const rawNum = normalized.slice(i, j);
+        const numVal = parseFormulaNumberToken(rawNum, allowCommaInNum);
+        if (Number.isNaN(numVal)) return { error: `Số không hợp lệ: ${rawNum}` };
+        tokens.push({ type: 'num', value: numVal });
+        i = j;
+        continue;
+      }
+
+      // Tên hàm Excel hoặc tham chiếu ô (VD: SUM, AVERAGE, C1)
+      if (/[A-Za-z]/.test(ch)) {
+        let j = i;
+        while (j < n && /[A-Za-z0-9_]/.test(normalized[j])) j++;
+        const ident = normalized.slice(i, j).toUpperCase();
+        // Kiểm tra xem ngay sau có '(' không -> là hàm Excel
+        let k = j;
+        while (k < n && /\s/.test(normalized[k])) k++;
+        if (k < n && normalized[k] === '(' && EXCEL_FUNC_NAMES.has(ident)) {
+          tokens.push({ type: 'func', value: ident });
+        } else if (/^[A-Z]{1,2}\d+$/.test(ident)) {
+          tokens.push({ type: 'cell', value: ident });
+        } else {
+          return { error: `Không nhận diện được hàm/ký hiệu: ${ident}` };
+        }
+        i = j;
+        continue;
+      }
+
+      if (ch === '(') {
+        const prev = tokens[tokens.length - 1];
+        const isFuncCall = !!(prev && prev.type === 'func');
+        parenIsFunc.push(isFuncCall);
+        if (isFuncCall) funcParenDepth++;
+        tokens.push({ type: 'lparen', value: '(' });
+        i++;
+        continue;
+      }
+      if (ch === ')') {
+        const wasFunc = parenIsFunc.pop();
+        if (wasFunc && funcParenDepth > 0) funcParenDepth--;
+        tokens.push({ type: 'rparen', value: ')' });
+        i++;
+        continue;
+      }
+      if (ch === ',' || ch === ';') {
+        tokens.push({ type: 'sep', value: ch });
+        i++;
+        continue;
+      }
+      if (ch === ':') {
+        tokens.push({ type: 'colon', value: ':' });
+        i++;
+        continue;
+      }
+      if ('+-*/^%<>='.includes(ch)) {
+        tokens.push({ type: 'op', value: ch });
+        i++;
+        continue;
+      }
+      return { error: `Ký tự không hợp lệ trong công thức: ${ch}` };
+    }
+
+    // Chèn phép nhân ngầm định: VD 2(10+5) -> 2*(10+5), (2+3)(4+1) -> (2+3)*(4+1), 10%(200) -> 10%*(200)
+    const expanded = [];
+    for (let t = 0; t < tokens.length; t++) {
+      const cur = tokens[t];
+      const prev = expanded[expanded.length - 1];
+      if (prev && (prev.type === 'num' || prev.type === 'rparen' || prev.type === 'cell' || (prev.type === 'op' && prev.value === '%'))) {
+        if (cur.type === 'lparen' || cur.type === 'func') {
+          expanded.push({ type: 'op', value: '*' });
+        }
+      }
+      expanded.push(cur);
+    }
+
+    return { tokens: expanded };
+  }
+
+  function evaluateExcelFormula(rawFormula, tableContext = null, visited = new Set()) {
+    const trimmed = String(rawFormula || '').trim();
+    if (!trimmed.startsWith('=')) return { ok: false, error: 'Công thức phải bắt đầu bằng dấu =' };
+    const expr = trimmed.slice(1).trim();
+    if (!expr) return { ok: false, error: 'Công thức trống' };
+
+    const tokRes = tokenizeExcelExpression(expr);
+    if (tokRes.error) return { ok: false, error: tokRes.error };
+    const tokens = tokRes.tokens;
+    if (!tokens.length) return { ok: false, error: 'Công thức trống' };
+
+    let pos = 0;
+    const peek = (offset = 0) => tokens[pos + offset] || null;
+    const consume = () => tokens[pos++] || null;
+
+    function parseCellRef(cellTok) {
+      const m = /^([A-Z]{1,2})(\d+)$/.exec(cellTok.value);
+      if (!m) throw new Error(`Ô không hợp lệ: ${cellTok.value}`);
+      return { col: excelColNameToIndex(m[1]), row: Number(m[2]) - 1 };
+    }
+
+    function expandRange(startCell, endCell) {
+      const r1 = Math.min(startCell.row, endCell.row);
+      const r2 = Math.max(startCell.row, endCell.row);
+      const c1 = Math.min(startCell.col, endCell.col);
+      const c2 = Math.max(startCell.col, endCell.col);
+      const vals = [];
+      for (let r = r1; r <= r2; r++) {
+        for (let c = c1; c <= c2; c++) {
+          vals.push(resolveTableCellNumericValue(c, r, tableContext, visited));
+        }
+      }
+      return vals;
+    }
+
+    function evalFunction(name, argGroups) {
+      const flat = [];
+      argGroups.forEach((g) => {
+        if (Array.isArray(g)) flat.push(...g);
+        else flat.push(g);
+      });
+
+      switch (name) {
+        case 'SUM':
+          return flat.reduce((a, b) => a + b, 0);
+        case 'AVERAGE':
+        case 'AVG':
+          if (flat.length === 0) throw new Error('AVERAGE cần ít nhất 1 số');
+          return flat.reduce((a, b) => a + b, 0) / flat.length;
+        case 'MIN':
+          if (flat.length === 0) throw new Error('MIN cần ít nhất 1 số');
+          return Math.min(...flat);
+        case 'MAX':
+          if (flat.length === 0) throw new Error('MAX cần ít nhất 1 số');
+          return Math.max(...flat);
+        case 'COUNT':
+          return flat.length;
+        case 'PRODUCT':
+          if (flat.length === 0) return 0;
+          return flat.reduce((a, b) => a * b, 1);
+        case 'ROUND': {
+          const val = flat[0] ?? 0;
+          const digits = Math.trunc(flat[1] ?? 0);
+          const factor = Math.pow(10, digits);
+          return Math.round(val * factor) / factor;
+        }
+        case 'ROUNDUP': {
+          const val = flat[0] ?? 0;
+          const digits = Math.trunc(flat[1] ?? 0);
+          const factor = Math.pow(10, digits);
+          return (val >= 0 ? Math.ceil(val * factor) : Math.floor(val * factor)) / factor;
+        }
+        case 'ROUNDDOWN': {
+          const val = flat[0] ?? 0;
+          const digits = Math.trunc(flat[1] ?? 0);
+          const factor = Math.pow(10, digits);
+          return Math.trunc(val * factor) / factor;
+        }
+        case 'INT':
+          return Math.floor(flat[0] ?? 0);
+        case 'ABS':
+          return Math.abs(flat[0] ?? 0);
+        case 'SQRT': {
+          const v = flat[0] ?? 0;
+          if (v < 0) throw new Error('SQRT không nhận số âm');
+          return Math.sqrt(v);
+        }
+        case 'POWER':
+          return Math.pow(flat[0] ?? 0, flat[1] ?? 1);
+        case 'MOD': {
+          const a = flat[0] ?? 0;
+          const b = flat[1] ?? 0;
+          if (b === 0) throw new Error('Lỗi chia cho 0');
+          return ((a % b) + b) % b;
+        }
+        case 'IF': {
+          const cond = argGroups[0];
+          const condVal = Array.isArray(cond) ? cond[0] : cond;
+          const tVal = argGroups[1] !== undefined ? (Array.isArray(argGroups[1]) ? argGroups[1][0] : argGroups[1]) : 1;
+          const fVal = argGroups[2] !== undefined ? (Array.isArray(argGroups[2]) ? argGroups[2][0] : argGroups[2]) : 0;
+          return condVal ? tVal : fVal;
+        }
+        default:
+          throw new Error(`Hàm chưa hỗ trợ: ${name}`);
+      }
+    }
+
+    function parseComparison() {
+      let left = parseAddSub();
+      while (peek() && peek().type === 'op' && ['=', '<>', '!=', '<', '>', '<=', '>='].includes(peek().value)) {
+        const op = consume().value;
+        const right = parseAddSub();
+        if (op === '=') left = (Math.abs(left - right) < 1e-9) ? 1 : 0;
+        else if (op === '<>' || op === '!=') left = (Math.abs(left - right) >= 1e-9) ? 1 : 0;
+        else if (op === '<') left = left < right ? 1 : 0;
+        else if (op === '>') left = left > right ? 1 : 0;
+        else if (op === '<=') left = left <= right ? 1 : 0;
+        else if (op === '>=') left = left >= right ? 1 : 0;
+      }
+      return left;
+    }
+
+    function parseAddSub() {
+      let left = parseMulDiv();
+      while (peek() && peek().type === 'op' && (peek().value === '+' || peek().value === '-')) {
+        const op = consume().value;
+        const right = parseMulDiv();
+        left = op === '+' ? (left + right) : (left - right);
+      }
+      return left;
+    }
+
+    function parseMulDiv() {
+      let left = parsePower();
+      while (peek() && peek().type === 'op' && (peek().value === '*' || peek().value === '/')) {
+        const op = consume().value;
+        const right = parsePower();
+        if (op === '/') {
+          if (right === 0) throw new Error('Lỗi chia cho 0');
+          left = left / right;
+        } else {
+          left = left * right;
+        }
+      }
+      return left;
+    }
+
+    function parsePower() {
+      let base = parseUnary();
+      if (peek() && peek().type === 'op' && peek().value === '^') {
+        consume();
+        const exp = parsePower();
+        return Math.pow(base, exp);
+      }
+      return base;
+    }
+
+    function parseUnary() {
+      if (peek() && peek().type === 'op' && (peek().value === '+' || peek().value === '-')) {
+        const op = consume().value;
+        const val = parseUnary();
+        return op === '-' ? -val : val;
+      }
+      return parsePostfix();
+    }
+
+    function parsePostfix() {
+      let val = parsePrimary();
+      while (peek() && peek().type === 'op' && peek().value === '%') {
+        consume();
+        val = val / 100;
+      }
+      return val;
+    }
+
+    function parsePrimary() {
+      const tok = peek();
+      if (!tok) throw new Error('Thiếu toán hạng');
+
+      if (tok.type === 'num') {
+        consume();
+        return tok.value;
+      }
+
+      if (tok.type === 'cell') {
+        if (!tableContext) throw new Error(`Không có bảng để tham chiếu ô ${tok.value}`);
+        consume();
+        const c = parseCellRef(tok);
+        return resolveTableCellNumericValue(c.col, c.row, tableContext, visited);
+      }
+
+      if (tok.type === 'func') {
+        const fnName = consume().value;
+        if (!peek() || peek().type !== 'lparen') throw new Error(`Thiếu dấu ( sau hàm ${fnName}`);
+        consume(); // '('
+        const args = [];
+        if (peek() && peek().type !== 'rparen') {
+          while (true) {
+            // Hỗ trợ dải ô C1:C5 trong đối số hàm
+            if (peek() && peek().type === 'cell' && peek(1) && peek(1).type === 'colon' && peek(2) && peek(2).type === 'cell') {
+              if (!tableContext) throw new Error('Tham chiếu dải ô chỉ áp dụng trong bảng');
+              const cStart = parseCellRef(consume());
+              consume(); // ':'
+              const cEnd = parseCellRef(consume());
+              args.push(expandRange(cStart, cEnd));
+            } else {
+              args.push(parseComparison());
+            }
+            if (peek() && peek().type === 'sep') {
+              consume();
+              continue;
+            }
+            break;
+          }
+        }
+        if (!peek() || peek().type !== 'rparen') throw new Error(`Thiếu dấu ) đóng hàm ${fnName}`);
+        consume();
+        return evalFunction(fnName, args);
+      }
+
+      if (tok.type === 'lparen') {
+        consume();
+        const val = parseComparison();
+        if (!peek() || peek().type !== 'rparen') throw new Error('Thiếu dấu ngoặc đóng )');
+        consume();
+        return val;
+      }
+
+      throw new Error(`Biểu thức không hợp lệ tại "${tok.value}"`);
+    }
+
+    try {
+      const result = parseComparison();
+      if (pos < tokens.length) {
+        return { ok: false, error: `Dư ký tự "${tokens[pos].value}"` };
+      }
+      if (typeof result !== 'number' || !Number.isFinite(result)) {
+        return { ok: false, error: 'Kết quả không hợp lệ' };
+      }
+      const cleanVal = Math.round(result * 1e8) / 1e8;
+      return { ok: true, value: cleanVal };
+    } catch (err) {
+      return { ok: false, error: err.message || 'Lỗi công thức' };
+    }
+  }
+
+  function formatFormulaNumber(num, isCurrency = false) {
+    if (typeof num !== 'number' || !Number.isFinite(num)) return '';
+    const clean = Math.round(num * 1e8) / 1e8;
+    if (isCurrency) {
+      const rounded = Math.round(clean);
+      if (rounded === 0) return '0';
+      const sign = rounded < 0 ? '-' : '';
+      return sign + formatNumberVN(String(Math.abs(rounded)));
+    }
+
+    if (clean === 0) return '0';
+    const sign = clean < 0 ? '-' : '';
+    const abs = Math.abs(clean);
+    if (Math.abs(abs - Math.round(abs)) < 1e-8) {
+      return sign + formatNumberVN(String(Math.round(abs)));
+    }
+    // Giữ số thập phân gọn đẹp: tối đa 2 chữ số nếu là số lẻ dài (VD: 100/3 -> 33,33), giữ nguyên nếu gọn (10/4 -> 2,5; 1/8 -> 0,125)
+    const fixed4 = String(Number(abs.toFixed(4)));
+    const frac4 = fixed4.includes('.') ? fixed4.split('.')[1] : '';
+    const finalStr = frac4.length >= 4 ? String(Number(abs.toFixed(2))) : fixed4;
+    const [intPart, decPart] = finalStr.split('.');
+    const fmtInt = intPart === '0' ? '0' : formatNumberVN(intPart);
+    return decPart ? `${sign}${fmtInt},${decPart}` : `${sign}${fmtInt}`;
+  }
+
+  // Quét & tính cả công thức toàn ô (=400-(10+20+10)) lẫn công thức nhúng trong câu (VD: "Tiền nước =100+50 nghìn")
+  function evaluateFormulasInText(rawText, options = {}) {
+    const text = String(rawText ?? '');
+    const isCurrency = !!options.isCurrency;
+    const tableContext = options.tableContext || null;
+    const trimmed = text.trim();
+
+    if (!trimmed) return { changed: false, text, matches: [] };
+
+    // Trường hợp 1: Toàn bộ nội dung bắt đầu bằng dấu =
+    if (trimmed.startsWith('=')) {
+      const res = evaluateExcelFormula(trimmed, tableContext);
+      if (res.ok) {
+        const formatted = formatFormulaNumber(res.value, isCurrency);
+        return {
+          changed: true,
+          text: formatted,
+          matches: [{ raw: trimmed, result: formatted, value: res.value }]
+        };
+      }
+      return { changed: false, text, matches: [], error: res.error };
+    }
+
+    // Trường hợp 2: Công thức nhúng trong đoạn văn bản (VD: "Thanh toán tiền in =150.000*4 đồng" hoặc "Chi phí (=400-(10+20+10))")
+    const matches = [];
+    let out = '';
+    let i = 0;
+    const n = text.length;
+
+    const isExprStartChar = (ch) => /[\d(A-Za-z+\-]/.test(ch);
+    const isExprBodyChar = (ch) => /[\dA-Za-z_.,;+\-*\/×·÷^%():<>!=]/.test(ch);
+
+    while (i < n) {
+      const ch = text[i];
+      const prev = i > 0 ? text[i - 1] : '';
+      const next = i + 1 < n ? text[i + 1] : '';
+
+      if (ch === '=' && !'<>!='.includes(prev) && next && isExprStartChar(next)) {
+        let j = i + 1;
+        let depth = 0;
+        let lastValidEnd = -1;
+
+        while (j < n) {
+          const c = text[j];
+          if (c === '(') {
+            depth++;
+            j++;
+            continue;
+          }
+          if (c === ')') {
+            if (depth === 0) break; // Dừng trước ngoặc đóng của câu văn bên ngoài: VD "(=100+50)"
+            depth--;
+            j++;
+            lastValidEnd = j;
+            continue;
+          }
+          if (/\s/.test(c)) {
+            // Chỉ ăn khoảng trắng nếu nằm trong ngoặc hoặc nối tiếp bởi toán tử/số
+            let k = j;
+            while (k < n && /\s/.test(text[k])) k++;
+            const afterWs = text[k] || '';
+            if (depth > 0 && afterWs && isExprBodyChar(afterWs)) {
+              j = k;
+              continue;
+            }
+            if (afterWs && /[+\-*\/×·÷^%]/.test(afterWs)) {
+              j = k;
+              continue;
+            }
+            const beforeWs = text[j - 1] || '';
+            if (/[+\-*\/×·÷^,;:]/.test(beforeWs) && afterWs && isExprStartChar(afterWs)) {
+              j = k;
+              continue;
+            }
+            break;
+          }
+          if (isExprBodyChar(c)) {
+            j++;
+            if (depth === 0 && /[\d)%]/.test(c)) {
+              lastValidEnd = j;
+            }
+            continue;
+          }
+          break;
+        }
+
+        if (lastValidEnd > i + 1) {
+          let exprBody = text.slice(i + 1, lastValidEnd).trim();
+          // Loại dấu câu thừa ở cuối nếu có
+          while (exprBody.length > 0 && /[.,;]$/.test(exprBody)) {
+            exprBody = exprBody.slice(0, -1);
+            lastValidEnd--;
+          }
+          const hasCalcOp = /[+\-*\/×·÷^%]/.test(exprBody.slice(1)) || /[A-Za-z]+\s*\(/.test(exprBody);
+          if (hasCalcOp) {
+            const res = evaluateExcelFormula('=' + exprBody, tableContext);
+            if (res.ok) {
+              const formatted = formatFormulaNumber(res.value, isCurrency);
+              matches.push({ raw: '=' + exprBody, result: formatted, value: res.value });
+              out += formatted;
+              i = lastValidEnd;
+              continue;
+            }
+          }
+        }
+      }
+      out += ch;
+      i++;
+    }
+
+    return {
+      changed: matches.length > 0,
+      text: out,
+      matches
+    };
+  }
+
   function computeReasonTableTotal(reasonTable) {
     if (!reasonTable || !Array.isArray(reasonTable.rows) || reasonTable.rows.length === 0) return 0;
     const costIdx = getReasonTableCostColIndex(reasonTable.columns || []);
     if (costIdx < 0) return 0;
-    return reasonTable.rows.reduce((sum, r) => sum + parseNumberVN((r && r[costIdx]) || ''), 0);
+    const tblCtx = { rows: reasonTable.rows, costColIdx: costIdx };
+    return reasonTable.rows.reduce((sum, r) => {
+      const raw = String((r && r[costIdx]) || '').trim();
+      if (!raw) return sum;
+      if (raw.startsWith('=')) {
+        const res = evaluateExcelFormula(raw, tblCtx);
+        return sum + (res.ok ? Math.round(res.value) : 0);
+      }
+      return sum + parseNumberVN(raw);
+    }, 0);
   }
 
   function hasActiveReasonTable(form) {
@@ -998,6 +1593,10 @@ window.AppUtils = (() => {
     extractUnitFromReason,
     getReasonTableCostColIndex,
     computeReasonTableTotal,
+    excelIndexToColName,
+    evaluateExcelFormula,
+    formatFormulaNumber,
+    evaluateFormulasInText,
     hasActiveReasonTable,
     evaluateLocationAgainstRules,
     computeAllowanceByLocation,

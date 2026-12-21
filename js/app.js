@@ -2338,7 +2338,25 @@
 
     let autoSaveIntervalId = null;
 
+    const commitAllReasonTableFormulas = () => {
+      const cols = tbl.columns || [];
+      const costIdx = U.getReasonTableCostColIndex(cols);
+      const tblCtx = { rows: tbl.rows, costColIdx: costIdx };
+      (tbl.rows || []).forEach((row) => {
+        if (!Array.isArray(row)) return;
+        for (let ci = 1; ci < cols.length; ci++) {
+          const val = String(row[ci] || '');
+          if (!val.includes('=')) continue;
+          const res = U.evaluateFormulasInText(val, { isCurrency: ci === costIdx, tableContext: tblCtx });
+          if (res.changed) {
+            row[ci] = ci === costIdx ? String(res.text).replace(/[^\d-]/g, '') : res.text;
+          }
+        }
+      });
+    };
+
     const persistReasonTableDraft = (isManual = false) => {
+      if (isManual) commitAllReasonTableFormulas();
       syncReasonTableAmountToForm(tabId, form);
       DB.set(`draft_reason_tbl_${tabId}`, { formId: form.id, reasonTable: tbl, updatedAt: Date.now() }).catch(() => {});
       refreshLiveA4Preview(tabId);
@@ -2394,12 +2412,17 @@
           <span class="field-hint">Cột TT &amp; Chi phí canh giữa • Nội dung &amp; cột khác canh đều 2 bên</span>
         </div>
 
+        <div class="rt-formula-banner" id="rtFormulaBar">
+          <span>🧮 <strong>Công thức Excel:</strong> Gõ <code>=100+50</code>, <code>=400-(10+20+10)</code>, <code>=250.000*4</code>, <code>=SUM(C1:C3)</code>, <code>=AVERAGE(...)</code>, <code>=ROUND(...)</code> rồi nhấn <strong>Enter</strong> hoặc rời ô.</span>
+        </div>
+
         <div class="sched-table-wrap">
           <table class="sched-edit-table" style="min-width:640px;">
             <thead>
               <tr>
                 ${cols.map((colTitle, ci) => `
-                  <th style="${ci === 0 ? 'width:54px;' : (ci === costIdx ? 'width:150px;' : '')}">
+                  <th style="${ci === 0 ? 'width:54px;' : (ci === costIdx ? 'width:155px;' : '')}">
+                    <div class="rt-col-letter">${U.excelIndexToColName(ci)}</div>
                     <input class="sched-cell-input center" style="font-weight:800;" data-rt-head="${ci}" value="${U.escapeHtml(colTitle)}" title="Bấm để sửa tiêu đề cột" />
                   </th>
                 `).join('')}
@@ -2412,14 +2435,15 @@
                   ${cols.map((_, ci) => {
                     const isCenter = (ci === 0 || ci === costIdx);
                     const rawVal = ci === 0 ? String(ri + 1) : (row[ci] || '');
-                    const displayVal = ci === costIdx && rawVal ? U.formatNumberVN(rawVal) : rawVal;
+                    const isRawFormula = String(rawVal).trim().startsWith('=');
+                    const displayVal = (ci === costIdx && rawVal && !isRawFormula) ? U.formatNumberVN(rawVal) : rawVal;
                     if (ci === 0) {
                       return `<td class="ta-center"><strong>${ri + 1}</strong></td>`;
                     }
                     if (ci === costIdx) {
-                      return `<td><input class="sched-cell-input center" inputmode="numeric" style="font-weight:700;" data-rt-r="${ri}" data-rt-c="${ci}" placeholder="0" value="${U.escapeHtml(displayVal)}" /></td>`;
+                      return `<td><input class="sched-cell-input center ${isRawFormula ? 'formula-cell-editing' : ''}" type="text" style="font-weight:700;" data-rt-r="${ri}" data-rt-c="${ci}" placeholder="0 hoặc =100+50" value="${U.escapeHtml(displayVal)}" /></td>`;
                     }
-                    return `<td><textarea class="reason-tbl-textarea ${isCenter ? 'align-center' : 'align-justify'}" rows="2" data-rt-r="${ri}" data-rt-c="${ci}" placeholder="Nhập nội dung...">${U.escapeHtml(displayVal)}</textarea></td>`;
+                    return `<td><textarea class="reason-tbl-textarea ${isCenter ? 'align-center' : 'align-justify'} ${isRawFormula ? 'formula-cell-editing' : ''}" rows="2" data-rt-r="${ri}" data-rt-c="${ci}" placeholder="Nhập nội dung hoặc =công thức...">${U.escapeHtml(displayVal)}</textarea></td>`;
                   }).join('')}
                   <td class="ta-center">
                     <button type="button" class="btn btn-xs btn-danger" data-rt-del-row="${ri}" title="Xoá hàng này">✕</button>
@@ -2447,7 +2471,8 @@
           clearInterval(autoSaveIntervalId);
           autoSaveIntervalId = null;
         }
-        // Tự động lưu ngay cả khi thoát mà quên bấm nút Lưu bảng!
+        // Tự tính nốt các công thức chưa nhấn Enter & tự động lưu khi đóng bảng!
+        commitAllReasonTableFormulas();
         persistReasonTableDraft(false);
         renderFormTabWorkspace(tabId);
       },
@@ -2490,19 +2515,139 @@
           });
 
           const costIdx = U.getReasonTableCostColIndex(tbl.columns);
+          const defaultFormulaHintHtml = '<span>🧮 <strong>Công thức Excel:</strong> Gõ <code>=100+50</code>, <code>=400-(10+20+10)</code>, <code>=250.000*4</code>, <code>=SUM(C1:C3)</code>, <code>=AVERAGE(...)</code>, <code>=ROUND(...)</code> rồi nhấn <strong>Enter</strong> hoặc rời ô.</span>';
+
+          function setRtFormulaBar(stateCls, html, onQuickApply = null) {
+            const bar = wrap.querySelector('#rtFormulaBar');
+            if (!bar) return;
+            bar.className = `rt-formula-banner ${stateCls || ''}`;
+            bar.innerHTML = html;
+            if (onQuickApply) {
+              const applyBtn = bar.querySelector('#rtQuickEvalBtn');
+              if (applyBtn) {
+                applyBtn.onmousedown = (ev) => ev.preventDefault();
+                applyBtn.onclick = onQuickApply;
+              }
+            }
+          }
+
           wrap.querySelectorAll('[data-rt-r]').forEach((el) => {
-            el.oninput = () => {
-              const ri = Number(el.dataset.rtR);
-              const ci = Number(el.dataset.rtC);
+            const ri = Number(el.dataset.rtR);
+            const ci = Number(el.dataset.rtC);
+            const cellCoord = `${U.excelIndexToColName(ci)}${ri + 1}`;
+
+            const commitCellFormula = () => {
               if (!tbl.rows[ri]) tbl.rows[ri] = tbl.columns.map(() => '');
+              const curVal = el.value;
+              const tblCtx = { rows: tbl.rows, costColIdx: costIdx };
+
               if (ci === costIdx) {
-                const digits = el.value.replace(/[^\d]/g, '');
+                if (curVal.trim().startsWith('=')) {
+                  const res = U.evaluateExcelFormula(curVal.trim(), tblCtx);
+                  if (res.ok) {
+                    const rounded = Math.round(res.value);
+                    const formatted = U.formatFormulaNumber(rounded, true);
+                    tbl.rows[ri][ci] = String(rounded);
+                    el.value = formatted;
+                    el.classList.remove('formula-cell-editing');
+                    updateTotalLive();
+                    setRtFormulaBar('', `<span>✅ Ô <strong>${cellCoord}</strong>: <span class="formula-hint-expr">${U.escapeHtml(curVal.trim())}</span> → <span class="formula-hint-res">${U.escapeHtml(formatted)}</span></span>`);
+                    return true;
+                  }
+                  setRtFormulaBar('is-error', `<span>⚠️ Lỗi công thức tại ô <strong>${cellCoord}</strong>: ${U.escapeHtml(res.error || 'Chưa hợp lệ')}</span>`);
+                  return false;
+                }
+                const digits = curVal.replace(/[^\d]/g, '');
                 tbl.rows[ri][ci] = digits;
                 el.value = U.formatNumberVN(digits);
+                el.classList.remove('formula-cell-editing');
+                updateTotalLive();
+                return false;
               } else {
-                tbl.rows[ri][ci] = el.value;
+                if (curVal.includes('=')) {
+                  const res = U.evaluateFormulasInText(curVal, { isCurrency: false, tableContext: tblCtx });
+                  if (res.changed) {
+                    tbl.rows[ri][ci] = res.text;
+                    el.value = res.text;
+                    el.classList.remove('formula-cell-editing');
+                    updateTotalLive();
+                    const lastM = res.matches[res.matches.length - 1];
+                    setRtFormulaBar('', `<span>✅ Ô <strong>${cellCoord}</strong>: <span class="formula-hint-expr">${U.escapeHtml(lastM.raw)}</span> → <span class="formula-hint-res">${U.escapeHtml(lastM.result)}</span></span>`);
+                    return true;
+                  }
+                }
+                el.classList.remove('formula-cell-editing');
+                return false;
               }
-              updateTotalLive();
+            };
+
+            el.oninput = () => {
+              if (!tbl.rows[ri]) tbl.rows[ri] = tbl.columns.map(() => '');
+              const raw = el.value;
+              const tblCtx = { rows: tbl.rows, costColIdx: costIdx };
+
+              if (ci === costIdx) {
+                if (raw.trim().startsWith('=')) {
+                  tbl.rows[ri][ci] = raw;
+                  el.classList.add('formula-cell-editing');
+                  const res = U.evaluateExcelFormula(raw.trim(), tblCtx);
+                  if (res.ok) {
+                    const fmt = U.formatFormulaNumber(res.value, true);
+                    setRtFormulaBar(
+                      'is-active',
+                      `<span>🧮 Ô <strong>${cellCoord}</strong>: <span class="formula-hint-expr">${U.escapeHtml(raw.trim())}</span> = <span class="formula-hint-res">${U.escapeHtml(fmt)}</span></span><button type="button" class="btn btn-xs btn-success" id="rtQuickEvalBtn">⚡ Tính ngay (Enter)</button>`,
+                      () => commitCellFormula()
+                    );
+                  } else {
+                    setRtFormulaBar('is-active', `<span>🧮 Đang nhập công thức ô <strong>${cellCoord}</strong>: <span class="formula-hint-expr">${U.escapeHtml(raw.trim())}</span></span>`);
+                  }
+                  updateTotalLive();
+                  return;
+                }
+                el.classList.remove('formula-cell-editing');
+                const digits = raw.replace(/[^\d]/g, '');
+                tbl.rows[ri][ci] = digits;
+                el.value = U.formatNumberVN(digits);
+                updateTotalLive();
+                setRtFormulaBar('', defaultFormulaHintHtml);
+              } else {
+                tbl.rows[ri][ci] = raw;
+                if (raw.includes('=')) {
+                  const res = U.evaluateFormulasInText(raw, { isCurrency: false, tableContext: tblCtx });
+                  if (res.changed && res.matches.length > 0) {
+                    el.classList.add('formula-cell-editing');
+                    const m = res.matches[res.matches.length - 1];
+                    setRtFormulaBar(
+                      'is-active',
+                      `<span>🧮 Ô <strong>${cellCoord}</strong>: <span class="formula-hint-expr">${U.escapeHtml(m.raw)}</span> = <span class="formula-hint-res">${U.escapeHtml(m.result)}</span></span><button type="button" class="btn btn-xs btn-success" id="rtQuickEvalBtn">⚡ Tính ngay (Enter)</button>`,
+                      () => commitCellFormula()
+                    );
+                  } else if (raw.trim().startsWith('=')) {
+                    el.classList.add('formula-cell-editing');
+                    setRtFormulaBar('is-active', `<span>🧮 Đang nhập công thức ô <strong>${cellCoord}</strong>...</span>`);
+                  }
+                } else {
+                  el.classList.remove('formula-cell-editing');
+                }
+                updateTotalLive();
+              }
+            };
+
+            el.onkeydown = (e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                const tblCtx = { rows: tbl.rows, costColIdx: costIdx };
+                const hasFormula = ci === costIdx
+                  ? el.value.trim().startsWith('=')
+                  : U.evaluateFormulasInText(el.value, { isCurrency: false, tableContext: tblCtx }).changed;
+                if (hasFormula) {
+                  e.preventDefault();
+                  commitCellFormula();
+                }
+              }
+            };
+
+            el.onblur = () => {
+              if (el.value.includes('=')) commitCellFormula();
             };
           });
 
@@ -3129,9 +3274,10 @@
                   </button>`}
               </label>
               <div class="reason-suggest-wrap" id="reasonSuggestWrap">
-                <textarea class="textarea-ctl" id="f_reason" placeholder="Bấm để chọn lý do đã nhập hoặc gõ mới...">${U.escapeHtml(form.reason || '')}</textarea>
+                <textarea class="textarea-ctl" id="f_reason" placeholder="Bấm để chọn lý do đã nhập, gõ mới, hoặc gõ =100+50 để tính như Excel...">${U.escapeHtml(form.reason || '')}</textarea>
                 <div id="reasonSuggestHost"></div>
               </div>
+              <div id="reasonFormulaHintHost"></div>
               ${tabId !== 'tab3' ? `<div id="reasonTableSummaryHost">${renderReasonTableSummaryHtml(form)}</div>` : ''}
               ${tabId === 'tab2' ? `<div id="tab2LecturerDetectHost">${renderTab2LecturerDetectBarHtml(form)}</div>` : ''}
             </div>
@@ -3161,7 +3307,7 @@
             <div class="field-group">
               <label class="field-label">4. Số tiền (Bằng số)</label>
               <div class="input-with-btn">
-                <input class="input-ctl" id="f_amount" inputmode="numeric" placeholder="VD: 12.570.000" value="${U.escapeHtml(U.formatNumberVN(form.amount))}" />
+                <input class="input-ctl" id="f_amount" type="text" placeholder="VD: 12.570.000 hoặc =150.000*4" value="${U.escapeHtml(U.formatNumberVN(form.amount))}" />
                 <select class="select-ctl" id="f_currency" style="max-width:130px;">
                   ${currencies.map((c) => `<option value="${U.escapeHtml(c)}" ${form.currency === c ? 'selected' : ''}>${U.escapeHtml(c)}</option>`).join('')}
                   <option value="__OTHER__">+ Khác...</option>
@@ -3587,12 +3733,11 @@
       };
     }
 
-    // 5. Reason (tự lưu bộ nhớ + tự bật bảng gợi ý theo từng Tab + tự trích khóa học & tên giảng viên Tab 2)
+    // 5. Reason (V3.6: Tự tính công thức Excel =100+50, =400-(10+20+10), =SUM(...) + tự lưu bộ nhớ & gợi ý theo từng Tab + tự trích khóa học & tên giảng viên Tab 2)
     const reasonEl = document.getElementById('f_reason');
-    reasonEl.onfocus = () => renderReasonSuggestDropdown(tabId, form, reasonEl.value);
-    reasonEl.onclick = () => renderReasonSuggestDropdown(tabId, form, reasonEl.value);
-    reasonEl.oninput = (e) => {
-      form.reason = e.target.value;
+    const reasonFormulaHost = document.getElementById('reasonFormulaHintHost');
+
+    const updateReasonDerived = () => {
       form.courseName = U.extractCourseName(form.reason);
       if (tabId === 'tab2' && !form.lecturerManual) {
         form.lecturerName = U.extractLecturerNameFromReason(form.reason);
@@ -3602,10 +3747,82 @@
           bindTab2LecturerDetectEvents(tabId, form);
         }
       }
-      renderReasonSuggestDropdown(tabId, form, form.reason);
       refreshLiveA4Preview(tabId);
     };
+
+    const commitReasonFormulas = (showSuccessToast = false) => {
+      const cur = reasonEl.value;
+      if (!cur || !cur.includes('=')) return false;
+      const evalRes = U.evaluateFormulasInText(cur, { isCurrency: false });
+      if (!evalRes.changed) return false;
+      reasonEl.value = evalRes.text;
+      form.reason = evalRes.text;
+      if (reasonFormulaHost) reasonFormulaHost.innerHTML = '';
+      updateReasonDerived();
+      if (showSuccessToast && evalRes.matches.length > 0) {
+        const m = evalRes.matches[evalRes.matches.length - 1];
+        showToast(`🧮 ${m.raw} = ${m.result}`, 'success', 1800);
+      }
+      return true;
+    };
+
+    const refreshReasonFormulaPreview = () => {
+      if (!reasonFormulaHost) return;
+      const cur = reasonEl.value || '';
+      if (!cur.includes('=')) {
+        reasonFormulaHost.innerHTML = '';
+        return;
+      }
+      const evalRes = U.evaluateFormulasInText(cur, { isCurrency: false });
+      if (evalRes.changed && evalRes.matches.length > 0) {
+        const previewSummary = evalRes.matches.map((m) => `<span class="formula-hint-expr">${U.escapeHtml(m.raw)}</span> → <span class="formula-hint-res">${U.escapeHtml(m.result)}</span>`).join(' &nbsp;•&nbsp; ');
+        reasonFormulaHost.innerHTML = `
+          <div class="formula-hint-bar">
+            <span>🧮 ${previewSummary}</span>
+            <button type="button" class="btn btn-xs btn-success" id="applyReasonFormulaBtn">⚡ Tính ngay (Enter)</button>
+          </div>
+        `;
+        const btn = reasonFormulaHost.querySelector('#applyReasonFormulaBtn');
+        if (btn) {
+          btn.onmousedown = (ev) => ev.preventDefault();
+          btn.onclick = () => commitReasonFormulas(true);
+        }
+      } else if (cur.trim().startsWith('=')) {
+        reasonFormulaHost.innerHTML = `
+          <div class="formula-hint-bar">
+            <span>🧮 Đang nhập công thức Excel (hỗ trợ <code>+ - * / () ^ %</code>, <code>SUM</code>, <code>AVERAGE</code>, <code>ROUND</code>, <code>MIN</code>, <code>MAX</code>, <code>IF</code>...)</span>
+          </div>
+        `;
+      } else {
+        reasonFormulaHost.innerHTML = '';
+      }
+    };
+
+    reasonEl.onfocus = () => {
+      if (!reasonEl.value.trim().startsWith('=')) renderReasonSuggestDropdown(tabId, form, reasonEl.value);
+    };
+    reasonEl.onclick = () => {
+      if (!reasonEl.value.trim().startsWith('=')) renderReasonSuggestDropdown(tabId, form, reasonEl.value);
+    };
+    reasonEl.oninput = (e) => {
+      form.reason = e.target.value;
+      updateReasonDerived();
+      refreshReasonFormulaPreview();
+      if (form.reason.trim().startsWith('=')) {
+        closeReasonSuggestDropdown(true);
+      } else {
+        renderReasonSuggestDropdown(tabId, form, form.reason);
+      }
+    };
+    reasonEl.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && reasonEl.value.includes('=')) {
+        if (commitReasonFormulas(true)) {
+          e.preventDefault();
+        }
+      }
+    };
     reasonEl.onblur = () => {
+      commitReasonFormulas(false);
       const val = (reasonEl.value || '').trim();
       if (val.length >= 5) autoRememberTabReason(tabId, val, true);
       setTimeout(() => closeReasonSuggestDropdown(), 180);
@@ -3650,14 +3867,58 @@
       if (inp) inp.oninput = (e) => { form[k] = e.target.value; refreshLiveA4Preview(tabId); };
     });
 
-    // Amount & Currency
+    // Amount & Currency (V3.6: Hỗ trợ nhập công thức Excel trực tiếp như =150.000*4, =400.000-(10.000+20.000))
     const amtInp = document.getElementById('f_amount');
+    const commitAmountFormula = () => {
+      const raw = amtInp.value.trim();
+      if (!raw.startsWith('=')) return false;
+      const res = U.evaluateExcelFormula(raw);
+      if (!res.ok) {
+        showToast(`⚠️ Lỗi công thức số tiền: ${res.error}`, 'error', 2600);
+        return false;
+      }
+      const rounded = Math.max(0, Math.round(res.value));
+      form.amount = String(rounded);
+      amtInp.value = U.formatNumberVN(form.amount);
+      amtInp.classList.remove('formula-cell-editing');
+      document.getElementById('f_amountWords').textContent = U.numberToVietnameseWords(form.amount, form.currency) || 'Nhập số tiền để tự động chuyển sang chữ...';
+      refreshLiveA4Preview(tabId);
+      showToast(`🧮 ${raw} = ${U.formatNumberVN(form.amount)} ${form.currency || 'VNĐ'}`, 'success', 1800);
+      return true;
+    };
     amtInp.oninput = (e) => {
-      const digits = e.target.value.replace(/[^\d]/g, '');
+      const raw = e.target.value;
+      if (raw.trim().startsWith('=')) {
+        amtInp.classList.add('formula-cell-editing');
+        const res = U.evaluateExcelFormula(raw.trim());
+        const wordsBox = document.getElementById('f_amountWords');
+        if (res.ok) {
+          const rounded = Math.max(0, Math.round(res.value));
+          form.amount = String(rounded);
+          if (wordsBox) {
+            wordsBox.textContent = `🧮 = ${U.formatNumberVN(rounded)} ${form.currency || 'VNĐ'} (Nhấn Enter để điền) — ${U.numberToVietnameseWords(rounded, form.currency)}`;
+          }
+          refreshLiveA4Preview(tabId);
+        } else if (wordsBox) {
+          wordsBox.textContent = '🧮 Đang nhập công thức Excel (nhấn Enter hoặc rời ô để tính)...';
+        }
+        return;
+      }
+      amtInp.classList.remove('formula-cell-editing');
+      const digits = raw.replace(/[^\d]/g, '');
       form.amount = digits;
       e.target.value = U.formatNumberVN(digits);
       document.getElementById('f_amountWords').textContent = U.numberToVietnameseWords(digits, form.currency) || 'Nhập số tiền để tự động chuyển sang chữ...';
       refreshLiveA4Preview(tabId);
+    };
+    amtInp.onkeydown = (e) => {
+      if (e.key === 'Enter' && amtInp.value.trim().startsWith('=')) {
+        e.preventDefault();
+        commitAmountFormula();
+      }
+    };
+    amtInp.onblur = () => {
+      if (amtInp.value.trim().startsWith('=')) commitAmountFormula();
     };
     document.getElementById('f_currency').onchange = async (e) => {
       if (e.target.value === '__OTHER__') {
@@ -4276,7 +4537,25 @@
             inp.oninput = () => { tbl.columns[Number(inp.dataset.colHead)] = inp.value; };
           });
           wrap.querySelectorAll('[data-lec-r]').forEach((inp) => {
-            inp.oninput = () => { tbl.rows[Number(inp.dataset.lecR)][Number(inp.dataset.lecC)] = inp.value; };
+            const ri = Number(inp.dataset.lecR);
+            const ci = Number(inp.dataset.lecC);
+            const commitLecFormula = () => {
+              if (!inp.value.includes('=')) return false;
+              const res = U.evaluateFormulasInText(inp.value, { isCurrency: ci === 2, tableContext: { rows: tbl.rows, costColIdx: 2 } });
+              if (res.changed) {
+                tbl.rows[ri][ci] = res.text;
+                inp.value = res.text;
+                return true;
+              }
+              return false;
+            };
+            inp.oninput = () => { tbl.rows[ri][ci] = inp.value; };
+            inp.onkeydown = (e) => {
+              if (e.key === 'Enter' && inp.value.includes('=')) {
+                if (commitLecFormula()) e.preventDefault();
+              }
+            };
+            inp.onblur = () => { commitLecFormula(); };
           });
           wrap.querySelector('#lecAddRowBtn').onclick = () => {
             const today = U.getTodayParts();
@@ -4637,6 +4916,27 @@
         }
         await saveScheduleDraft();
       };
+      const commitSchedFormula = async () => {
+        if (!inp.value.includes('=')) return false;
+        const idx = Number(inp.dataset.sr);
+        const field = inp.dataset.sf;
+        const res = U.evaluateFormulasInText(inp.value, { isCurrency: field === 'allowance' });
+        if (res.changed) {
+          state.schedRows[idx][field] = res.text;
+          inp.value = res.text;
+          await saveScheduleDraft();
+          if (field === 'allowance') renderTab5Workspace();
+          return true;
+        }
+        return false;
+      };
+      inp.onkeydown = async (e) => {
+        if (e.key === 'Enter' && inp.value.includes('=')) {
+          e.preventDefault();
+          await commitSchedFormula();
+        }
+      };
+      inp.onblur = async () => { await commitSchedFormula(); };
     });
 
     ws.querySelectorAll('[data-sdel]').forEach((btn) => {
@@ -5879,7 +6179,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.5.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.6.0').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
