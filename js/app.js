@@ -41,6 +41,7 @@
     editors: {},
     historySearch: { tab1: '', tab2: '', tab3: '', tab4: '' },
     historyFormatFilter: { tab1: 'all', tab2: 'all', tab3: 'all', tab4: 'all' },
+    postExportChoice: { tab1: null, tab2: null, tab3: null, tab4: null, tab5: null },
     promptCloseTimer: null,
     historyCollapsed: {},
     schedMonth: new Date().getMonth() + 1,
@@ -649,10 +650,13 @@
   }
 
   // ==================== DEFAULT FORM & EDITOR BUILDERS ====================
-  function createEmptyForm(tabId) {
+  function createEmptyForm(tabId, opts = {}) {
     const today = U.getTodayParts();
     const pos = getEffectivePositionsForUnit('CDMS');
-    const defaultName = state.presets.defaultName || (state.currentUser ? state.currentUser.displayName : '') || pos.specialist;
+    const clearAll = !!opts.clearAll;
+    const defaultName = clearAll
+      ? (state.presets.defaultName || '')
+      : (state.presets.defaultName || (state.currentUser ? state.currentUser.displayName : '') || pos.specialist);
     return {
       id: U.generateId('frm'),
       unitKey: 'CDMS',
@@ -667,6 +671,7 @@
       detectedAllowanceNote: '',
       detectedAllowanceMatched: true,
       reason: '',
+      reasonTables: [],
       reasonTable: { columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'], rows: [], autoFillAmount: true },
       courseName: '',
       lecturerName: '',
@@ -2280,25 +2285,110 @@
     });
   }
 
-  // ==================== V3.4: TẠO BẢNG CHI TIẾT TRONG MỤC 3. LÝ DO (TAB 1, TAB 2, TAB 4) ====================
-  function ensureFormReasonTable(form) {
-    if (!form.reasonTable || !Array.isArray(form.reasonTable.columns) || form.reasonTable.columns.length < 3) {
-      form.reasonTable = {
-        columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'],
-        rows: [],
-        autoFillAmount: true
-      };
+  // ==================== V3.7: ĐA BẢNG CHI TIẾT (BẢNG 1, 2, 3, 4...) + ICON TRONG Ô LÝ DO + TỰ MỞ RỘNG Ô + LỰA CHỌN SAU LƯU/XUẤT ====================
+  function buildExportFileBaseName(tabId) {
+    const tabMeta = CFG.TABS.find((t) => t.id === tabId);
+    const tabName = (tabMeta && tabMeta.name) ? tabMeta.name : 'Hồ sơ quyết toán';
+    const today = U.getTodayParts();
+    return `${tabName} ${today.day}.${today.month}.${today.year}`;
+  }
+
+  function autoResizeTextarea(el) {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(76, el.scrollHeight + 2)}px`;
+  }
+
+  function ensureFormReasonTables(form) {
+    if (!form) return [];
+    if (!Array.isArray(form.reasonTables)) {
+      if (form.reasonTable && U.isReasonTableActive(form.reasonTable)) {
+        form.reasonTables = [{
+          id: U.generateId('rtbl'),
+          num: 1,
+          columns: Array.isArray(form.reasonTable.columns) && form.reasonTable.columns.length >= 3
+            ? [...form.reasonTable.columns]
+            : ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'],
+          rows: JSON.parse(JSON.stringify(form.reasonTable.rows || [])),
+          autoFillAmount: form.reasonTable.autoFillAmount !== false
+        }];
+      } else {
+        form.reasonTables = [];
+      }
     }
-    if (!Array.isArray(form.reasonTable.rows)) form.reasonTable.rows = [];
-    if (form.reasonTable.autoFillAmount === undefined) form.reasonTable.autoFillAmount = true;
-    return form.reasonTable;
+    form.reasonTables.forEach((t, idx) => {
+      if (!t.id) t.id = U.generateId('rtbl');
+      if (!t.num) t.num = idx + 1;
+      if (!Array.isArray(t.columns) || t.columns.length < 3) {
+        t.columns = ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'];
+      }
+      if (!Array.isArray(t.rows)) t.rows = [];
+      if (t.autoFillAmount === undefined) t.autoFillAmount = true;
+    });
+    // Giữ đồng bộ legacy form.reasonTable với Bảng 1 để tương thích ngược
+    form.reasonTable = form.reasonTables[0] || { columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'], rows: [], autoFillAmount: true };
+    return form.reasonTables;
+  }
+
+  function getNextReasonTableNum(form) {
+    const list = ensureFormReasonTables(form);
+    if (!list.length) return 1;
+    return list.reduce((mx, t) => Math.max(mx, Number(t.num) || 0), 0) + 1;
+  }
+
+  function insertTableMarkerIntoReason(form, tblNum, insertAtPos = null) {
+    const marker = U.makeReasonTableMarker(tblNum);
+    const cur = String(form.reason || '');
+    const existsRx = new RegExp(`(?:📊\\s*)?\\[Bảng\\s*${tblNum}\\]`, 'i');
+    if (existsRx.test(cur)) {
+      return cur.length;
+    }
+
+    const pos = (typeof insertAtPos === 'number' && insertAtPos >= 0 && insertAtPos <= cur.length)
+      ? insertAtPos
+      : cur.length;
+    const before = cur.slice(0, pos);
+    const after = cur.slice(pos);
+
+    const prefix = before.length === 0 ? '' : (before.endsWith('\n') ? '' : '\n');
+    const suffix = after.startsWith('\n') ? '' : '\n';
+
+    const nextText = `${before}${prefix}${marker}${suffix}${after}`;
+    form.reason = nextText;
+    // Đặt con trỏ ngay dòng mới phía dưới icon bảng để người dùng nhập tiếp nội dung bên dưới bảng!
+    return (before + prefix + marker + '\n').length;
+  }
+
+  function removeTableMarkerFromReason(form, tblNum) {
+    const rx = new RegExp(`\\n?(?:📊\\s*)?\\[Bảng\\s*${tblNum}\\]\\n?`, 'gi');
+    const cur = String(form.reason || '');
+    form.reason = cur.replace(rx, (m, offset) => {
+      // Nếu nằm giữa 2 đoạn chữ thì giữ lại 1 dấu xuống dòng
+      if (offset > 0 && offset + m.length < cur.length) return '\n';
+      return '';
+    }).replace(/\n{3,}/g, '\n\n');
+  }
+
+  function findTableMarkerAtCursor(text, cursorPos) {
+    const str = String(text || '');
+    const rx = /(?:📊\s*)?\[Bảng\s*(\d+)\]/gi;
+    let m;
+    while ((m = rx.exec(str)) !== null) {
+      const start = m.index;
+      const end = rx.lastIndex;
+      if (cursorPos >= start && cursorPos <= end) {
+        return { num: Number(m[1]), start, end, token: m[0] };
+      }
+    }
+    return null;
   }
 
   function syncReasonTableAmountToForm(tabId, form) {
-    const tbl = ensureFormReasonTable(form);
-    if (!tbl.autoFillAmount) return;
-    if (!U.hasActiveReasonTable(form)) return;
-    const total = U.computeReasonTableTotal(tbl);
+    const activeTables = U.getActiveReasonTables(form);
+    if (!activeTables.length) return;
+    const autoTables = activeTables.filter((t) => t.autoFillAmount !== false);
+    if (!autoTables.length) return;
+    const total = U.computeAllReasonTablesTotal(form, true);
     if (total > 0) {
       form.amount = String(total);
       const amtInp = document.getElementById('f_amount');
@@ -2309,34 +2399,63 @@
   }
 
   function renderReasonTableSummaryHtml(form) {
-    if (!U.hasActiveReasonTable(form)) return '';
-    const tbl = form.reasonTable;
-    const activeRows = (tbl.rows || []).filter((r) =>
-      Array.isArray(r) && r.some((cell, ci) => ci > 0 && String(cell || '').trim() !== '')
-    );
-    const total = U.computeReasonTableTotal(tbl);
+    const tables = U.getActiveReasonTables(form);
+    if (!tables.length) return '';
+    const grandTotal = U.computeAllReasonTablesTotal(form, false);
+    const nextNum = getNextReasonTableNum(form);
     return `
-      <div class="reason-table-summary">
-        <div>
-          📊 <strong>Bảng chi tiết đính kèm:</strong> ${activeRows.length} dòng • Tổng cộng: <strong style="color:var(--primary);">${U.formatNumberVN(total)} ${U.escapeHtml(form.currency || 'VNĐ')}</strong>
+      <div class="reason-tables-dock">
+        <div class="reason-tables-dock-top">
+          <span>📊 <strong>Đã tạo ${tables.length} bảng</strong> • Tổng: <strong style="color:var(--primary);">${U.formatNumberVN(grandTotal)} ${U.escapeHtml(form.currency || 'VNĐ')}</strong></span>
+          <div style="display:inline-flex;gap:5px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-xs btn-glass" id="rtJumpBelowBtn" title="Đặt con trỏ xuống dòng bên dưới bảng để nhập thêm chữ">↵ Nhập dưới bảng</button>
+            <button type="button" class="btn btn-xs btn-primary" id="rtAddAnotherTblBtn">➕ Tạo bảng ${nextNum}</button>
+          </div>
         </div>
-        <div style="display:inline-flex;gap:5px;">
-          <button type="button" class="btn btn-xs btn-primary" id="editReasonTableQuickBtn">✏️ Sửa bảng</button>
-          <button type="button" class="btn btn-xs btn-danger" id="clearReasonTableQuickBtn" title="Xoá bảng khỏi phiếu">🗑 Xoá bảng</button>
+        <div class="reason-tables-chip-list">
+          ${tables.map((t) => {
+            const rowCnt = (t.rows || []).filter((r) => Array.isArray(r) && r.some((cell, ci) => ci > 0 && String(cell || '').trim() !== '')).length;
+            const subTot = U.computeReasonTableTotal(t);
+            return `
+              <div class="reason-tbl-chip" data-open-rtbl-id="${U.escapeHtml(t.id)}" title="Bấm để mở chỉnh sửa Bảng ${t.num}">
+                <span>📊 Bảng ${t.num}</span>
+                <span class="field-hint">(${rowCnt} dòng)</span>
+                <span class="reason-tbl-chip-sum">${U.formatNumberVN(subTot)}đ</span>
+                <button type="button" class="reason-tbl-chip-del" data-del-rtbl-id="${U.escapeHtml(t.id)}" title="Xoá Bảng ${t.num}">&times;</button>
+              </div>
+            `;
+          }).join('')}
         </div>
       </div>
     `;
   }
 
-  function openReasonTableModal(tabId) {
+  function openReasonTableModal(tabId, targetTableId = null, options = {}) {
     const ed = ensureEditor(tabId);
     const form = ed.forms[ed.activeFormIdx] || ed.forms[0];
-    const tbl = ensureFormReasonTable(form);
+    const tables = ensureFormReasonTables(form);
+    const isCreatingNew = !targetTableId || !!options.isNew;
+    const insertAtPos = typeof options.insertAtPos === 'number' ? options.insertAtPos : null;
+
+    let tbl = !isCreatingNew ? tables.find((t) => t.id === targetTableId) : null;
+    if (!tbl) {
+      tbl = {
+        id: U.generateId('rtbl'),
+        num: getNextReasonTableNum(form),
+        columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'],
+        rows: [['', '', '', '']],
+        autoFillAmount: true
+      };
+      tables.push(tbl);
+      form.reasonTable = tables[0];
+    }
     if (tbl.rows.length === 0) {
       tbl.rows.push(tbl.columns.map(() => ''));
     }
 
     let autoSaveIntervalId = null;
+    let deletedExplicitly = false;
+    let targetCaretAfterClose = null;
 
     const commitAllReasonTableFormulas = () => {
       const cols = tbl.columns || [];
@@ -2356,9 +2475,15 @@
     };
 
     const persistReasonTableDraft = (isManual = false) => {
+      if (deletedExplicitly) return;
       if (isManual) commitAllReasonTableFormulas();
+      if (U.isReasonTableActive(tbl)) {
+        const caretPos = insertTableMarkerIntoReason(form, tbl.num, insertAtPos);
+        if (targetCaretAfterClose === null) targetCaretAfterClose = caretPos;
+      }
+      form.reasonTable = tables[0] || { columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'], rows: [], autoFillAmount: true };
       syncReasonTableAmountToForm(tabId, form);
-      DB.set(`draft_reason_tbl_${tabId}`, { formId: form.id, reasonTable: tbl, updatedAt: Date.now() }).catch(() => {});
+      DB.set(`draft_reason_tbl_${tabId}`, { formId: form.id, reasonTables: tables, updatedAt: Date.now() }).catch(() => {});
       refreshLiveA4Preview(tabId);
       const sumHost = document.getElementById('reasonTableSummaryHost');
       if (sumHost) {
@@ -2369,7 +2494,7 @@
       if (badgeEl) {
         const now = new Date();
         const pad = (n) => String(n).padStart(2, '0');
-        badgeEl.textContent = `${isManual ? '✔ Đã lưu bảng' : '✓ Tự lưu'} lúc ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+        badgeEl.textContent = `${isManual ? `✔ Đã lưu Bảng ${tbl.num}` : '✓ Tự lưu'} lúc ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
       }
     };
 
@@ -2407,9 +2532,9 @@
               <input type="checkbox" id="rtAutoFillCb" ${tbl.autoFillAmount ? 'checked' : ''} />
               <span class="ios-slider"></span>
             </span>
-            <span>Tự điền Tổng cộng vào mục 4. Số tiền (Bằng số)</span>
+            <span>Cộng Tổng Bảng ${tbl.num} vào mục 4. Số tiền (Bằng số)</span>
           </label>
-          <span class="field-hint">Cột TT &amp; Chi phí canh giữa • Nội dung &amp; cột khác canh đều 2 bên</span>
+          <span class="field-hint">Sau khi lưu sẽ hiện icon <strong>📊[Bảng ${tbl.num}]</strong> trong ô Lý do</span>
         </div>
 
         <div class="rt-formula-banner" id="rtFormulaBar">
@@ -2458,26 +2583,43 @@
     }
 
     openModal({
-      title: `📊 Tạo / Chỉnh sửa bảng chi tiết (${tabId === 'tab4' ? 'Lý do tạm ứng' : 'Lý do thanh toán'})`,
+      title: `📊 Bảng ${tbl.num} — Chi tiết (${tabId === 'tab4' ? 'Lý do tạm ứng' : (tabId === 'tab3' ? 'Lý do đi công tác' : 'Lý do thanh toán')})`,
       size: 'modal-lg',
       bodyHtml: `<div id="reasonTblModalWrap">${renderTableEditorInner()}</div>`,
       footerHtml: `
-        <button type="button" class="btn btn-sm btn-danger" id="rtClearAllBtn">🗑 Xoá bảng</button>
+        <button type="button" class="btn btn-sm btn-danger" id="rtClearAllBtn">🗑 Xoá Bảng ${tbl.num}</button>
         <button type="button" class="btn btn-sm btn-glass" data-close-modal>Đóng</button>
-        <button type="button" class="btn btn-sm btn-primary" id="rtSaveBtn">💾 Lưu bảng</button>
+        <button type="button" class="btn btn-sm btn-primary" id="rtSaveBtn">💾 Lưu Bảng ${tbl.num}</button>
       `,
       onBeforeClose: () => {
         if (autoSaveIntervalId) {
           clearInterval(autoSaveIntervalId);
           autoSaveIntervalId = null;
         }
-        // Tự tính nốt các công thức chưa nhấn Enter & tự động lưu khi đóng bảng!
+        if (deletedExplicitly) return;
         commitAllReasonTableFormulas();
-        persistReasonTableDraft(false);
+        if (!U.isReasonTableActive(tbl)) {
+          // Nếu bảng mới tạo mà người dùng chưa nhập gì -> dọn bỏ tránh để lại bảng rỗng
+          const idx = tables.findIndex((t) => t.id === tbl.id);
+          if (idx >= 0) tables.splice(idx, 1);
+          removeTableMarkerFromReason(form, tbl.num);
+        } else {
+          persistReasonTableDraft(false);
+        }
         renderFormTabWorkspace(tabId);
+        if (targetCaretAfterClose !== null) {
+          requestAnimationFrame(() => {
+            const ta = document.getElementById('f_reason');
+            if (ta) {
+              ta.focus();
+              const safePos = Math.min(targetCaretAfterClose, ta.value.length);
+              ta.setSelectionRange(safePos, safePos);
+              autoResizeTextarea(ta);
+            }
+          });
+        }
       },
       onMount: (root) => {
-        // Tự động lưu mỗi 10 giây/lần khi đang mở bảng
         autoSaveIntervalId = setInterval(() => {
           persistReasonTableDraft(false);
         }, 10000);
@@ -2493,9 +2635,7 @@
               ? (U.formatNumberVN(tot) || '0')
               : `Tổng cộng: ${U.formatNumberVN(tot) || '0'}`;
           }
-          if (tbl.autoFillAmount && tot > 0) {
-            form.amount = String(tot);
-          }
+          syncReasonTableAmountToForm(tabId, form);
         }
 
         function bindInner() {
@@ -2661,7 +2801,7 @@
           wrap.querySelector('#rtAddColBtn').onclick = () => {
             openIosPromptModal({
               title: '➕ Thêm cột mới',
-              message: 'Nhập tên tiêu đề cột mới cho bảng chi tiết:',
+              message: `Nhập tên tiêu đề cột mới cho Bảng ${tbl.num}:`,
               defaultValue: 'Cột mới',
               placeholder: 'VD: Số lượng, Đơn giá, Ghi chú...',
               confirmText: 'Thêm cột',
@@ -2679,7 +2819,7 @@
           wrap.querySelector('#rtDelColBtn').onclick = async () => {
             if (tbl.columns.length <= 3) return showToast('Cần giữ tối thiểu 3 cột (TT, Nội dung, Chi phí)!', 'error');
             const removedCol = tbl.columns[tbl.columns.length - 1];
-            await playDeleteTrashAnimation(`Cột "${removedCol}"`, 'Xoá cột cuối khỏi bảng chi tiết');
+            await playDeleteTrashAnimation(`Cột "${removedCol}"`, `Xoá cột cuối khỏi Bảng ${tbl.num}`);
             tbl.columns.pop();
             tbl.rows.forEach((r) => r.pop());
             wrap.innerHTML = renderTableEditorInner();
@@ -2691,7 +2831,7 @@
             btn.onclick = async () => {
               const ri = Number(btn.dataset.rtDelRow);
               const rowLabel = (tbl.rows[ri] && tbl.rows[ri][1]) || `Hàng ${ri + 1}`;
-              await playDeleteTrashAnimation(rowLabel, 'Xoá hàng khỏi bảng chi tiết');
+              await playDeleteTrashAnimation(rowLabel, `Xoá hàng khỏi Bảng ${tbl.num}`);
               tbl.rows.splice(ri, 1);
               if (tbl.rows.length === 0) tbl.rows.push(tbl.columns.map(() => ''));
               wrap.innerHTML = renderTableEditorInner();
@@ -2705,16 +2845,22 @@
 
         root.querySelector('#rtSaveBtn').onclick = () => {
           persistReasonTableDraft(true);
-          showToast('Đã lưu bảng chi tiết & cập nhật biểu mẫu A4!', 'success', 2200);
+          showToast(`Đã lưu Bảng ${tbl.num} & chèn icon 📊[Bảng ${tbl.num}] vào ô Lý do!`, 'success', 2400);
           closeModal();
         };
 
         root.querySelector('#rtClearAllBtn').onclick = async () => {
+          deletedExplicitly = true;
+          if (autoSaveIntervalId) { clearInterval(autoSaveIntervalId); autoSaveIntervalId = null; }
           closeModalImmediate();
-          await playDeleteTrashAnimation('Bảng chi tiết lý do', 'Gỡ toàn bộ bảng khỏi biểu mẫu');
-          form.reasonTable = { columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'], rows: [], autoFillAmount: true };
+          await playDeleteTrashAnimation(`Bảng ${tbl.num}`, 'Gỡ bảng khỏi biểu mẫu');
+          const idx = tables.findIndex((t) => t.id === tbl.id);
+          if (idx >= 0) tables.splice(idx, 1);
+          removeTableMarkerFromReason(form, tbl.num);
+          form.reasonTable = tables[0] || { columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'], rows: [], autoFillAmount: true };
+          syncReasonTableAmountToForm(tabId, form);
           renderFormTabWorkspace(tabId);
-          showToast('Đã xoá bảng khỏi biểu mẫu', 'success');
+          showToast(`Đã xoá Bảng ${tbl.num} khỏi biểu mẫu`, 'success');
         };
       }
     });
@@ -2723,17 +2869,124 @@
   function bindReasonTableSummaryEvents(tabId, form) {
     const host = document.getElementById('reasonTableSummaryHost');
     if (!host) return;
-    const editBtn = host.querySelector('#editReasonTableQuickBtn');
-    if (editBtn) editBtn.onclick = () => openReasonTableModal(tabId);
-    const clrBtn = host.querySelector('#clearReasonTableQuickBtn');
-    if (clrBtn) {
-      clrBtn.onclick = () => {
-        showConfirmDelete('Bạn có chắc muốn xoá bảng chi tiết này khỏi biểu mẫu?', async () => {
-          form.reasonTable = { columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'], rows: [], autoFillAmount: true };
-          renderFormTabWorkspace(tabId);
-          showToast('Đã xoá bảng chi tiết', 'success');
-        }, 'Bảng chi tiết lý do');
+    const tables = ensureFormReasonTables(form);
+
+    host.querySelectorAll('[data-open-rtbl-id]').forEach((chip) => {
+      chip.onclick = (e) => {
+        if (e.target.closest('[data-del-rtbl-id]')) return;
+        openReasonTableModal(tabId, chip.dataset.openRtblId, { isNew: false });
       };
+    });
+
+    host.querySelectorAll('[data-del-rtbl-id]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const tid = btn.dataset.delRtblId;
+        const target = tables.find((t) => t.id === tid);
+        if (!target) return;
+        showConfirmDelete(`Bạn có chắc muốn xoá Bảng ${target.num} khỏi biểu mẫu?`, async () => {
+          const idx = tables.findIndex((t) => t.id === tid);
+          if (idx >= 0) tables.splice(idx, 1);
+          removeTableMarkerFromReason(form, target.num);
+          form.reasonTable = tables[0] || { columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'], rows: [], autoFillAmount: true };
+          syncReasonTableAmountToForm(tabId, form);
+          renderFormTabWorkspace(tabId);
+          showToast(`Đã xoá Bảng ${target.num}`, 'success');
+        }, `Bảng ${target.num}`);
+      };
+    });
+
+    const addAnotherBtn = host.querySelector('#rtAddAnotherTblBtn');
+    if (addAnotherBtn) {
+      addAnotherBtn.onclick = () => {
+        const ta = document.getElementById('f_reason');
+        const pos = ta ? ta.value.length : (form.reason || '').length;
+        openReasonTableModal(tabId, null, { isNew: true, insertAtPos: pos });
+      };
+    }
+
+    const jumpBtn = host.querySelector('#rtJumpBelowBtn');
+    if (jumpBtn) {
+      jumpBtn.onclick = () => {
+        const ta = document.getElementById('f_reason');
+        if (!ta) return;
+        if (ta.value && !ta.value.endsWith('\n')) {
+          ta.value += '\n';
+          form.reason = ta.value;
+        }
+        ta.focus();
+        const end = ta.value.length;
+        ta.setSelectionRange(end, end);
+        autoResizeTextarea(ta);
+      };
+    }
+  }
+
+  // ==================== V3.7: DÒNG LỰA CHỌN "GIỮ LẠI DỮ LIỆU ĐÃ XUẤT" / "XOÁ DỮ LIỆU NHẬP MỚI" ====================
+  function renderPostExportChoiceHtml(tabId) {
+    const info = state.postExportChoice[tabId];
+    if (!info) return '';
+    return `
+      <div class="post-export-choice-bar" id="postExportChoiceBar">
+        <div class="post-export-choice-title">✅ ${U.escapeHtml(info.label || 'Đã lưu / xuất dữ liệu thành công')}</div>
+        <div class="post-export-choice-btns">
+          <button type="button" class="btn btn-sm btn-primary" id="keepExportedDataBtn">📌 Giữ lại dữ liệu đã xuất</button>
+          <button type="button" class="btn btn-sm btn-danger" id="clearForNewEntryBtn">🧹 Xoá dữ liệu nhập mới</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindPostExportChoiceEvents(tabId) {
+    const host = document.getElementById('postActionChoiceHost');
+    if (!host) return;
+    const keepBtn = host.querySelector('#keepExportedDataBtn');
+    if (keepBtn) {
+      keepBtn.onclick = () => {
+        state.postExportChoice[tabId] = null;
+        host.innerHTML = '';
+        showToast('📌 Đã giữ lại toàn bộ dữ liệu đã nhập!', 'info', 2000);
+      };
+    }
+    const clearBtn = host.querySelector('#clearForNewEntryBtn');
+    if (clearBtn) {
+      clearBtn.onclick = async () => {
+        state.postExportChoice[tabId] = null;
+        if (tabId === 'tab5') {
+          state.schedEditingHistoryId = null;
+          state.schedRows = [];
+          await saveScheduleDraft();
+          renderTab5Workspace();
+          showToast('🧹 Đã xoá hết dữ liệu Lịch công tác để nhập mới!', 'success', 2200);
+          return;
+        }
+        state.editingRecordId[tabId] = null;
+        state.editors[tabId] = {
+          layoutMode: (state.editors[tabId] && state.editors[tabId].layoutMode) || 'two',
+          forms: [createEmptyForm(tabId, { clearAll: true })],
+          activeFormIdx: 0,
+          hasAttachments: false,
+          singleAttHalf: false,
+          attachments: []
+        };
+        renderFormTabWorkspace(tabId, { scrollPreviewToActive: true });
+        const lp = document.getElementById('splitLeftPane');
+        if (lp) lp.scrollTo({ top: 0, behavior: 'smooth' });
+        else window.scrollTo({ top: 0, behavior: 'smooth' });
+        showToast('🧹 Đã xoá hết dữ liệu cũ — Sẵn sàng nhập phiếu mới!', 'success', 2400);
+      };
+    }
+  }
+
+  function showPostExportChoice(tabId, label) {
+    state.postExportChoice[tabId] = { label, ts: Date.now() };
+    const host = document.getElementById('postActionChoiceHost');
+    if (host) {
+      host.innerHTML = renderPostExportChoiceHtml(tabId);
+      bindPostExportChoiceEvents(tabId);
+      requestAnimationFrame(() => {
+        try { host.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
+      });
     }
   }
 
@@ -2895,7 +3148,7 @@
   }
 
   async function autoRememberTabReason(tabId, rawVal, silent = true) {
-    const val = String(rawVal || '').trim();
+    const val = U.stripReasonTableMarkers(rawVal).trim();
     if (val.length < 5) return false;
     const list = ensureTabReasonsList(tabId);
     if (!state.presets.addedAt) state.presets.addedAt = {};
@@ -3001,7 +3254,7 @@
         form.reason = val;
         form.courseName = U.extractCourseName(val);
         const ta = document.getElementById('f_reason');
-        if (ta) ta.value = val;
+        if (ta) { ta.value = val; autoResizeTextarea(ta); }
         if (tabId === 'tab2' && !form.lecturerManual) {
           form.lecturerName = U.extractLecturerNameFromReason(val);
           const lHost = document.getElementById('tab2LecturerDetectHost');
@@ -3260,25 +3513,27 @@
               <div id="destAllowanceBannerHost">${renderDestAllowanceBannerHtml(form)}</div>
             </div>` : ''}
 
-            <!-- Lý do (icon danh sách popup cho Tab 3; nút Tạo bảng chi tiết cho Tab 1, Tab 2, Tab 4) -->
+            <!-- Lý do (V3.7: Tự mở rộng khi viết nhiều chữ, xuống dòng tương ứng, chèn icon 📊[Bảng N] & tạo bảng 1, 2, 3, 4...) -->
             <div class="field-group">
               <label class="field-label">
                 <span>${tabId === 'tab3' ? '5. ' : '3. '}${reasonLabel}</span>
-                ${tabId === 'tab3' ? `
-                  <span style="display:inline-flex;gap:5px;align-items:center;">
+                <span style="display:inline-flex;gap:5px;align-items:center;flex-wrap:wrap;">
+                  ${tabId === 'tab3' ? `
                     <button type="button" class="list-pick-btn" style="width:32px;height:32px;" id="openReasonListBtn" title="Chọn từ danh sách lý do đi công tác đã lưu">${LIST_ICON_SVG}<span id="reasonListCountBadge" class="list-count-badge ${(state.presets.reasons || []).length ? '' : 'hidden'}">${(state.presets.reasons || []).length}</span></button>
                     <button type="button" class="btn btn-xs btn-glass" id="saveReasonBtn">💾 Lưu lý do</button>
-                  </span>` : `
-                  <button type="button" class="btn btn-xs btn-primary" id="openReasonTableBtn" title="Tạo bảng chi tiết (TT, Nội dung, Chi phí, Ghi chú + Tổng cộng)">
-                    📊 ${U.hasActiveReasonTable(form) ? 'Sửa bảng' : 'Tạo bảng'}
-                  </button>`}
+                  ` : ''}
+                  <button type="button" class="btn btn-xs btn-primary" id="openReasonTableBtn" title="Tạo bảng chi tiết mới tại vị trí con trỏ (hỗ trợ tạo nhiều bảng 1, 2, 3, 4...)">
+                    📊 ${U.hasActiveReasonTable(form) ? `+ Tạo bảng ${getNextReasonTableNum(form)}` : 'Tạo bảng'}
+                  </button>
+                </span>
               </label>
               <div class="reason-suggest-wrap" id="reasonSuggestWrap">
-                <textarea class="textarea-ctl" id="f_reason" placeholder="Bấm để chọn lý do đã nhập, gõ mới, hoặc gõ =100+50 để tính như Excel...">${U.escapeHtml(form.reason || '')}</textarea>
+                <textarea class="textarea-ctl reason-auto-grow" id="f_reason" rows="2" placeholder="Bấm để chọn lý do đã nhập, gõ mới (nhấn Enter xuống dòng), hoặc gõ =100+50 để tính như Excel...">${U.escapeHtml(form.reason || '')}</textarea>
                 <div id="reasonSuggestHost"></div>
               </div>
+              <div id="reasonCursorTableHost"></div>
               <div id="reasonFormulaHintHost"></div>
-              ${tabId !== 'tab3' ? `<div id="reasonTableSummaryHost">${renderReasonTableSummaryHtml(form)}</div>` : ''}
+              <div id="reasonTableSummaryHost">${renderReasonTableSummaryHtml(form)}</div>
               ${tabId === 'tab2' ? `<div id="tab2LecturerDetectHost">${renderTab2LecturerDetectBarHtml(form)}</div>` : ''}
             </div>
 
@@ -3416,6 +3671,7 @@
               <button type="button" class="btn btn-glass" id="saveDraftHistoryBtn">💾 Lưu lịch sử</button>
               <button type="button" class="btn btn-primary" id="exportDocBtn">📤 ${exportBtnLabel}</button>
             </div>
+            <div id="postActionChoiceHost">${renderPostExportChoiceHtml(tabId)}</div>
           </div>
 
           <section class="glass-panel history-panel" id="historyPanelSection"></section>
@@ -3692,8 +3948,15 @@
 
     if (tabId === 'tab2') bindTab2LecturerDetectEvents(tabId, form);
     const rtBtn = document.getElementById('openReasonTableBtn');
-    if (rtBtn) rtBtn.onclick = () => openReasonTableModal(tabId);
-    if (tabId !== 'tab3') bindReasonTableSummaryEvents(tabId, form);
+    if (rtBtn) {
+      rtBtn.onclick = () => {
+        const ta = document.getElementById('f_reason');
+        const pos = ta && typeof ta.selectionEnd === 'number' ? ta.selectionEnd : (form.reason || '').length;
+        openReasonTableModal(tabId, null, { isNew: true, insertAtPos: pos });
+      };
+    }
+    bindReasonTableSummaryEvents(tabId, form);
+    bindPostExportChoiceEvents(tabId);
 
     // 4. Destination (Tab 3) + List Picker Popup + Smart 2-layer address lookup
     const destInp = document.getElementById('f_destination');
@@ -3798,16 +4061,81 @@
       }
     };
 
+    const reasonCursorHost = document.getElementById('reasonCursorTableHost');
+    const refreshCursorTablePrompt = () => {
+      if (!reasonCursorHost) return;
+      const pos = typeof reasonEl.selectionStart === 'number' ? reasonEl.selectionStart : -1;
+      const hit = findTableMarkerAtCursor(reasonEl.value, pos);
+      if (!hit) {
+        reasonCursorHost.innerHTML = '';
+        return;
+      }
+      const tbl = ensureFormReasonTables(form).find((t) => Number(t.num) === hit.num);
+      if (!tbl) {
+        reasonCursorHost.innerHTML = '';
+        return;
+      }
+      reasonCursorHost.innerHTML = `
+        <div class="reason-cursor-tbl-bar">
+          <span>📊 Đang chọn <strong>Bảng ${tbl.num}</strong> trong ô Lý do</span>
+          <span style="display:inline-flex;gap:5px;">
+            <button type="button" class="btn btn-xs btn-primary" id="cursorEditTblBtn">✏️ Mở sửa Bảng ${tbl.num}</button>
+            <button type="button" class="btn btn-xs btn-glass" id="cursorBelowTblBtn">↵ Xuống dòng dưới bảng</button>
+          </span>
+        </div>
+      `;
+      const eb = reasonCursorHost.querySelector('#cursorEditTblBtn');
+      if (eb) {
+        eb.onmousedown = (ev) => ev.preventDefault();
+        eb.onclick = () => openReasonTableModal(tabId, tbl.id, { isNew: false });
+      }
+      const bb = reasonCursorHost.querySelector('#cursorBelowTblBtn');
+      if (bb) {
+        bb.onmousedown = (ev) => ev.preventDefault();
+        bb.onclick = () => {
+          const curStr = reasonEl.value;
+          let targetPos = hit.end;
+          if (curStr[targetPos] !== '
+') {
+            reasonEl.value = curStr.slice(0, targetPos) + '
+' + curStr.slice(targetPos);
+            form.reason = reasonEl.value;
+          }
+          targetPos += 1;
+          reasonEl.focus();
+          reasonEl.setSelectionRange(targetPos, targetPos);
+          autoResizeTextarea(reasonEl);
+          reasonCursorHost.innerHTML = '';
+          refreshLiveA4Preview(tabId);
+        };
+      }
+    };
+
+    // Tự mở rộng chiều cao ô Lý do ngay khi hiển thị
+    autoResizeTextarea(reasonEl);
+
     reasonEl.onfocus = () => {
+      autoResizeTextarea(reasonEl);
       if (!reasonEl.value.trim().startsWith('=')) renderReasonSuggestDropdown(tabId, form, reasonEl.value);
     };
     reasonEl.onclick = () => {
+      refreshCursorTablePrompt();
       if (!reasonEl.value.trim().startsWith('=')) renderReasonSuggestDropdown(tabId, form, reasonEl.value);
+    };
+    reasonEl.onkeyup = () => refreshCursorTablePrompt();
+    reasonEl.ondblclick = () => {
+      const hit = findTableMarkerAtCursor(reasonEl.value, reasonEl.selectionStart);
+      if (hit) {
+        const tbl = ensureFormReasonTables(form).find((t) => Number(t.num) === hit.num);
+        if (tbl) openReasonTableModal(tabId, tbl.id, { isNew: false });
+      }
     };
     reasonEl.oninput = (e) => {
       form.reason = e.target.value;
+      autoResizeTextarea(reasonEl);
       updateReasonDerived();
       refreshReasonFormulaPreview();
+      refreshCursorTablePrompt();
       if (form.reason.trim().startsWith('=')) {
         closeReasonSuggestDropdown(true);
       } else {
@@ -3818,14 +4146,18 @@
       if (e.key === 'Enter' && !e.shiftKey && reasonEl.value.includes('=')) {
         if (commitReasonFormulas(true)) {
           e.preventDefault();
+          autoResizeTextarea(reasonEl);
         }
       }
     };
     reasonEl.onblur = () => {
-      commitReasonFormulas(false);
-      const val = (reasonEl.value || '').trim();
+      if (commitReasonFormulas(false)) autoResizeTextarea(reasonEl);
+      const val = U.stripReasonTableMarkers(reasonEl.value || '').trim();
       if (val.length >= 5) autoRememberTabReason(tabId, val, true);
-      setTimeout(() => closeReasonSuggestDropdown(), 180);
+      setTimeout(() => {
+        closeReasonSuggestDropdown();
+        if (reasonCursorHost) reasonCursorHost.innerHTML = '';
+      }, 180);
     };
 
     const saveReasonBtn = document.getElementById('saveReasonBtn');
@@ -4078,6 +4410,7 @@
     document.getElementById('saveDraftHistoryBtn').onclick = async () => {
       await saveCurrentEditorToHistory(tabId, 'Lưu hồ sơ');
       showToast('Đã lưu vào lịch sử!', 'success');
+      showPostExportChoice(tabId, 'Đã lưu hồ sơ vào lịch sử — Bạn muốn xử lý dữ liệu đang nhập?');
     };
 
     document.getElementById('exportDocBtn').onclick = () => openExportPopup(tabId);
@@ -4225,12 +4558,15 @@
               }
               const sig = state.currentUser ? state.currentUser.signature : '';
               const atts = await hydrateAttachments(rec.attachments || []);
-              const baseName = `${tabId}_${rec.unitShort}_${rec.monthKey.replace('/', '-')}`;
-              showToast(`Đang tạo tệp .${fmt}...`, 'info', 2000);
+              const baseName = buildExportFileBaseName(tabId);
+              showToast(`Đang tạo tệp "${baseName}.${fmt}"...`, 'info', 2000);
               if (fmt === 'docx') await EXP.exportFormsToDocx(tabId, rec.forms, rec.layoutMode, sig, atts, rec.singleAttHalf, baseName);
               else if (fmt === 'pdf') await EXP.exportFormsToPdf(tabId, rec.forms, rec.layoutMode, sig, atts, rec.singleAttHalf, baseName);
               else if (fmt === 'xlsx') await EXP.exportFormsToXlsx(tabId, rec.forms, rec.layoutMode, sig, atts, baseName);
-              showToast(`Xuất file .${fmt} thành công!`, 'success');
+              showToast(`Xuất file "${baseName}.${fmt}" thành công!`, 'success');
+              if (!existingRecord) {
+                showPostExportChoice(tabId, `Đã xuất file "${baseName}.${fmt}" — Bạn muốn xử lý dữ liệu đang nhập?`);
+              }
             } catch (err) {
               showToast('Lỗi xuất file: ' + err.message, 'error', 4000);
             }
@@ -4811,6 +5147,7 @@
             <button type="button" class="btn btn-success" id="pushSchedHistoryBtn">🗂 Xuất lịch sử</button>
           </div>
         </div>
+        <div id="postActionChoiceHost">${renderPostExportChoiceHtml('tab5')}</div>
       </div>
 
       <section class="glass-panel history-panel">
@@ -4968,9 +5305,11 @@
       };
     }
 
+    bindPostExportChoiceEvents('tab5');
     document.getElementById('exportSchedFileBtn').onclick = () => openScheduleExportPopup(state.schedMonth, state.schedYear, state.schedRows);
     document.getElementById('pushSchedHistoryBtn').onclick = async () => {
       await archiveScheduleToHistory(state.schedMonth, state.schedYear, state.schedRows, false);
+      state.postExportChoice.tab5 = { label: 'Đã lưu Lịch công tác vào lịch sử — Bạn muốn xử lý dữ liệu đang nhập?', ts: Date.now() };
       renderTab5Workspace();
       showToast('Đã xuất Lịch công tác sang Lịch sử!', 'success');
     };
@@ -5047,12 +5386,15 @@
                 }
                 renderTab5Workspace();
               }
-              const base = `Lich_cong_tac_T${String(month).padStart(2, '0')}_${year}`;
-              showToast(`Đang xuất file .${fmt}...`, 'info', 1800);
+              const base = buildExportFileBaseName('tab5');
+              showToast(`Đang xuất file "${base}.${fmt}"...`, 'info', 1800);
               if (fmt === 'docx') await EXP.exportScheduleToDocx(month, year, rows, base);
               else if (fmt === 'xlsx') await EXP.exportScheduleToXlsx(month, year, rows, base);
               else if (fmt === 'pdf') await EXP.exportScheduleToPdf(month, year, rows, base);
-              showToast(`Xuất file .${fmt} thành công!`, 'success');
+              showToast(`Xuất file "${base}.${fmt}" thành công!`, 'success');
+              if (!histId) {
+                showPostExportChoice('tab5', `Đã xuất file "${base}.${fmt}" — Bạn muốn xử lý dữ liệu đang nhập?`);
+              }
             } catch (err) {
               showToast('Lỗi xuất file: ' + err.message, 'error');
             }
@@ -6179,7 +6521,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.6.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.7.0').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

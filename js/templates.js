@@ -59,11 +59,10 @@ window.DocTemplates = (() => {
     return out;
   }
 
-  // V3.4: Dựng bảng chi tiết trong mục Lý do (cột TT & Chi phí canh giữa; cột Nội dung & các cột còn lại canh đều 2 bên; có dòng Tổng cộng ở cuối)
-  function renderReasonTableHtml(form) {
+  // V3.7: Dựng từng bảng chi tiết (hỗ trợ nhiều bảng 1, 2, 3, 4... xen kẽ trong mục Lý do)
+  function renderSingleReasonTableHtml(tbl) {
     const U = window.AppUtils;
-    if (!U.hasActiveReasonTable(form)) return '';
-    const tbl = form.reasonTable;
+    if (!U.isReasonTableActive(tbl)) return '';
     const cols = tbl.columns || ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'];
     const costIdx = U.getReasonTableCostColIndex(cols);
     const widths = getReasonTableColumnWidths(cols, costIdx);
@@ -110,6 +109,46 @@ window.DocTemplates = (() => {
     `;
   }
 
+  function renderReasonTableHtml(form) {
+    const U = window.AppUtils;
+    return U.getActiveReasonTables(form).map(renderSingleReasonTableHtml).join('');
+  }
+
+  // V3.7: Hiển thị khối Lý do giữ nguyên mọi dòng Enter, canh lề đều 2 bên & chèn đúng vị trí Bảng 1, 2, 3, 4...
+  function renderReasonBlockHtml(labelPrefix, form) {
+    const U = window.AppUtils;
+    const segments = U.parseReasonSegments(form);
+    if (!segments.length) {
+      return `<div class="a4-row a4-reason-line">${esc(labelPrefix)} <span class="a4-val"></span></div>`;
+    }
+
+    let html = '';
+    let labelRendered = false;
+
+    segments.forEach((seg) => {
+      if (seg.type === 'text') {
+        seg.lines.forEach((lineText) => {
+          if (!labelRendered) {
+            labelRendered = true;
+            html += `<div class="a4-row a4-reason-line">${esc(labelPrefix)} <span class="a4-val">${esc(lineText)}</span></div>`;
+          } else if (lineText === '') {
+            html += `<div class="a4-row a4-reason-line a4-reason-blank">&nbsp;</div>`;
+          } else {
+            html += `<div class="a4-row a4-reason-line"><span class="a4-val">${esc(lineText)}</span></div>`;
+          }
+        });
+      } else if (seg.type === 'table') {
+        if (!labelRendered) {
+          labelRendered = true;
+          html += `<div class="a4-row a4-reason-line">${esc(labelPrefix)}</div>`;
+        }
+        html += renderSingleReasonTableHtml(seg.table);
+      }
+    });
+
+    return html;
+  }
+
   function estimateWrappedLines(text, charsPerLine = 74) {
     const s = String(text || '').trim();
     if (!s) return 1;
@@ -148,24 +187,26 @@ window.DocTemplates = (() => {
       h += estimateWrappedLines(`Số tiền (Bằng số): ${amountNum} ${currency}   Bằng chữ: ${amountWords}`, 74) * LINE_MM + 1.5;
     }
 
-    // Cộng thêm chiều cao của Bảng chi tiết (nếu có) để tự tách trang khi vượt nửa tờ A4!
-    if (tabId !== 'tab3' && U.hasActiveReasonTable(form)) {
-      const tbl = form.reasonTable;
-      const cols = tbl.columns || ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'];
-      const costIdx = U.getReasonTableCostColIndex(cols);
-      const widths = getReasonTableColumnWidths(cols, costIdx);
-      const activeRows = (tbl.rows || []).filter((r) =>
-        Array.isArray(r) && r.some((cell, ci) => ci > 0 && String(cell || '').trim() !== '')
-      );
-      h += 16; // Khoảng đệm + hàng tiêu đề + hàng Tổng cộng
-      activeRows.forEach((row) => {
-        let maxLines = 1;
-        cols.forEach((_, ci) => {
-          const charsCap = Math.max(8, Math.round(widths[ci] * 0.72));
-          const ln = estimateWrappedLines(row[ci] || '', charsCap);
-          if (ln > maxLines) maxLines = ln;
+    // Cộng thêm chiều cao của TẤT CẢ các Bảng chi tiết (1, 2, 3, 4...) để tự tách trang khi vượt nửa tờ A4!
+    const allActiveTables = U.getActiveReasonTables(form);
+    if (allActiveTables.length > 0) {
+      allActiveTables.forEach((tbl) => {
+        const cols = tbl.columns || ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'];
+        const costIdx = U.getReasonTableCostColIndex(cols);
+        const widths = getReasonTableColumnWidths(cols, costIdx);
+        const activeRows = (tbl.rows || []).filter((r) =>
+          Array.isArray(r) && r.some((cell, ci) => ci > 0 && String(cell || '').trim() !== '')
+        );
+        h += 16; // Khoảng đệm + hàng tiêu đề + hàng Tổng cộng
+        activeRows.forEach((row) => {
+          let maxLines = 1;
+          cols.forEach((_, ci) => {
+            const charsCap = Math.max(8, Math.round(widths[ci] * 0.72));
+            const ln = estimateWrappedLines(row[ci] || '', charsCap);
+            if (ln > maxLines) maxLines = ln;
+          });
+          h += Math.max(7.2, maxLines * 5.6 + 2.4);
         });
-        h += Math.max(7.2, maxLines * 5.6 + 2.4);
       });
     }
 
@@ -273,7 +314,7 @@ window.DocTemplates = (() => {
     const amountWords = window.AppUtils.numberToVietnameseWords(form.amount, currency);
     const directorTitle = form.directorRole || 'Giám đốc';
     const showNames = !!form.showSignerNames;
-    const tableHtml = renderReasonTableHtml(form);
+    const reasonBlockHtml = renderReasonBlockHtml('Lý do thanh toán:', form);
 
     return `
       <div class="a4-form-unit">
@@ -288,8 +329,7 @@ window.DocTemplates = (() => {
         <div class="a4-body">
           <div class="a4-row">Họ và tên: <span class="a4-val">${esc(form.fullName || '')}</span></div>
           <div class="a4-row">Chức vụ: <span class="a4-val">${esc(form.position || 'Chuyên viên đào tạo')}</span></div>
-          <div class="a4-row">Lý do thanh toán: <span class="a4-val">${esc(form.reason || '')}</span></div>
-          ${tableHtml}
+          ${reasonBlockHtml}
           <div class="a4-row">Số tiền (Bằng số): <span class="a4-val a4-bold">${esc(amountNum ? `${amountNum} ${currency}` : '')}</span> &nbsp;&nbsp;Bằng chữ: <span class="a4-val">${esc(amountWords)}</span></div>
         </div>
         <div class="a4-date-line">${formatDateLine(form, false)}</div>
@@ -347,7 +387,7 @@ window.DocTemplates = (() => {
           <div class="a4-row">Họ và tên người nhận: <span class="a4-val">${esc(form.fullName || '')}</span></div>
           <div class="a4-row">Chức danh: <span class="a4-val">${esc(form.position || 'Chuyên viên đào tạo')}</span></div>
           <div class="a4-row">Nơi đến: <span class="a4-val">${esc(form.destination || '')}</span></div>
-          <div class="a4-row">Lý do đi công tác: <span class="a4-val">${esc(form.reason || '')}</span></div>
+          ${renderReasonBlockHtml('Lý do đi công tác:', form)}
           <div class="a4-row">Thời gian: <span class="a4-val">${timeLine}</span></div>
           <div class="a4-row">Số tiền (bằng số): <span class="a4-val a4-bold">${esc(amountNum ? `${amountNum} ${currency}` : '')}</span></div>
           <div class="a4-row">Bằng chữ: <span class="a4-val">${esc(amountWords)}</span></div>
@@ -385,7 +425,7 @@ window.DocTemplates = (() => {
     const currency = form.currency || 'VNĐ';
     const amountWords = window.AppUtils.numberToVietnameseWords(form.amount, currency);
     const showNames = !!form.showSignerNames;
-    const tableHtml = renderReasonTableHtml(form);
+    const reasonBlockHtml = renderReasonBlockHtml('Lý do tạm ứng:', form);
 
     return `
       <div class="a4-form-unit">
@@ -399,8 +439,7 @@ window.DocTemplates = (() => {
         </table>
         <div class="a4-body">
           <div class="a4-row">Họ và tên: <span class="a4-val">${esc(form.fullName || '')}</span></div>
-          <div class="a4-row">Lý do tạm ứng: <span class="a4-val">${esc(form.reason || '')}</span></div>
-          ${tableHtml}
+          ${reasonBlockHtml}
           <div class="a4-row">Số tiền (bằng số): <span class="a4-val a4-bold">${esc(amountNum ? `${amountNum} ${currency}` : '')}</span> &nbsp;&nbsp;Bằng chữ: <span class="a4-val">${esc(amountWords)}</span></div>
         </div>
         <div class="a4-date-line">${formatDateLine(form, false)}</div>

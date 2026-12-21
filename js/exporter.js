@@ -13,14 +13,12 @@ window.DocExporter = (() => {
   }
 
   function safeFilename(base, ext) {
-    const clean = String(base || 'ho_so_quyet_toan')
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/đ/g, 'd').replace(/Đ/g, 'D')
-      .replace(/[^a-zA-Z0-9_-]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, 60);
-    return `${clean || 'quyet_toan'}.${ext}`;
+    const clean = String(base || 'Hồ sơ quyết toán')
+      .replace(/[\/\\:*?"<>|]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 90);
+    return `${clean || 'Hồ sơ quyết toán'}.${ext}`;
   }
 
   function getImageDimensions(dataUrl) {
@@ -177,9 +175,8 @@ window.DocExporter = (() => {
       return new ImageRun({ data: bytes, transformation: fit });
     }
 
-    function buildReasonDetailDocxTable(form) {
-      if (tabId === 'tab3' || !U.hasActiveReasonTable(form)) return null;
-      const tbl = form.reasonTable;
+    function buildReasonDetailDocxTable(tbl) {
+      if (!U.isReasonTableActive(tbl)) return null;
       const cols = tbl.columns || ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'];
       const costIdx = U.getReasonTableCostColIndex(cols);
       const widths = window.DocTemplates.getReasonTableColumnWidths(cols, costIdx);
@@ -333,7 +330,52 @@ window.DocExporter = (() => {
         ]
       });
 
-      const reasonTblDocx = buildReasonDetailDocxTable(form);
+      const pushReasonBlocksToDocx = (labelPrefix) => {
+        const segments = U.parseReasonSegments(form);
+        if (!segments.length) {
+          blocks.push(new Paragraph({
+            alignment: AlignmentType.BOTH,
+            spacing: { before: 55, after: 30 },
+            children: [new TextRun({ text: labelPrefix, font: FONT, size: SIZE })]
+          }));
+          return;
+        }
+        let labelDone = false;
+        segments.forEach((seg) => {
+          if (seg.type === 'text') {
+            seg.lines.forEach((lineText) => {
+              if (!labelDone) {
+                labelDone = true;
+                blocks.push(new Paragraph({
+                  alignment: AlignmentType.BOTH,
+                  spacing: { before: 55, after: 28 },
+                  children: [
+                    new TextRun({ text: `${labelPrefix} `, font: FONT, size: SIZE }),
+                    new TextRun({ text: lineText || '', font: FONT, size: SIZE })
+                  ]
+                }));
+              } else {
+                blocks.push(new Paragraph({
+                  alignment: AlignmentType.BOTH,
+                  spacing: { before: 28, after: 28 },
+                  children: [new TextRun({ text: lineText || ' ', font: FONT, size: SIZE })]
+                }));
+              }
+            });
+          } else if (seg.type === 'table') {
+            if (!labelDone) {
+              labelDone = true;
+              blocks.push(new Paragraph({
+                alignment: AlignmentType.BOTH,
+                spacing: { before: 55, after: 35 },
+                children: [new TextRun({ text: labelPrefix, font: FONT, size: SIZE })]
+              }));
+            }
+            const tObj = buildReasonDetailDocxTable(seg.table);
+            if (tObj) blocks.push(tObj);
+          }
+        });
+      };
 
       if (tabId === 'tab3') {
         const timeText = form.tripMode === 'single'
@@ -342,7 +384,7 @@ window.DocExporter = (() => {
         blocks.push(makeLine('Họ và tên người nhận: ', form.fullName));
         blocks.push(makeLine('Chức danh: ', form.position || 'Chuyên viên đào tạo'));
         blocks.push(makeLine('Nơi đến: ', form.destination));
-        blocks.push(makeLine('Lý do đi công tác: ', form.reason));
+        pushReasonBlocksToDocx('Lý do đi công tác:');
         blocks.push(makeLine('Thời gian: ', timeText));
         blocks.push(new Paragraph({
           spacing: { before: 55, after: 30 },
@@ -360,8 +402,7 @@ window.DocExporter = (() => {
         }));
       } else if (tabId === 'tab4') {
         blocks.push(makeLine('Họ và tên: ', form.fullName));
-        blocks.push(makeLine('Lý do tạm ứng: ', form.reason));
-        if (reasonTblDocx) blocks.push(reasonTblDocx);
+        pushReasonBlocksToDocx('Lý do tạm ứng:');
         blocks.push(new Paragraph({
           spacing: { before: 65, after: 30 },
           children: [
@@ -374,8 +415,7 @@ window.DocExporter = (() => {
       } else {
         blocks.push(makeLine('Họ và tên: ', form.fullName));
         blocks.push(makeLine('Chức vụ: ', form.position || 'Chuyên viên đào tạo'));
-        blocks.push(makeLine('Lý do thanh toán: ', form.reason));
-        if (reasonTblDocx) blocks.push(reasonTblDocx);
+        pushReasonBlocksToDocx('Lý do thanh toán:');
         blocks.push(new Paragraph({
           spacing: { before: 65, after: 30 },
           children: [
@@ -719,12 +759,12 @@ window.DocExporter = (() => {
       pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
     });
 
-    // Kiểm tra số cột lớn nhất nếu có bảng chi tiết (>4 cột)
+    // Kiểm tra số cột lớn nhất trên tất cả các bảng chi tiết (1, 2, 3, 4...)
     let maxCols = 4;
     formsList.forEach((f) => {
-      if (tabId !== 'tab3' && U.hasActiveReasonTable(f) && f.reasonTable.columns.length > maxCols) {
-        maxCols = f.reasonTable.columns.length;
-      }
+      U.getActiveReasonTables(f).forEach((t) => {
+        if (t.columns && t.columns.length > maxCols) maxCols = t.columns.length;
+      });
     });
     const colWidths = maxCols === 4
       ? [12, 34, 22, 24]
@@ -769,21 +809,20 @@ window.DocExporter = (() => {
       usedHeightPt += 70;
       rowIdx += 4;
 
-      const addMergedRow = (text, bold = false, italic = false) => {
+      const addMergedRow = (text, bold = false, italic = false, hAlign = 'left') => {
         ws.mergeCells(`A${rowIdx}:${lastColLetter}${rowIdx}`);
         const cell = ws.getCell(`A${rowIdx}`);
         cell.value = text;
         cell.font = { ...fontBase, bold, italic };
-        cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+        cell.alignment = { horizontal: hAlign, vertical: 'middle', wrapText: true };
         const rh = calcExcelRowHeight(text, totalSheetChars, 18.5, 10);
         ws.getRow(rowIdx).height = rh;
         usedHeightPt += rh;
         rowIdx++;
       };
 
-      const renderReasonDetailExcelTable = () => {
-        if (tabId === 'tab3' || !U.hasActiveReasonTable(form)) return;
-        const tbl = form.reasonTable;
+      const renderReasonDetailExcelTable = (tbl) => {
+        if (!U.isReasonTableActive(tbl)) return;
         const cols = tbl.columns || ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'];
         const costIdx = U.getReasonTableCostColIndex(cols);
         const activeRows = (tbl.rows || []).filter((r) =>
@@ -864,6 +903,33 @@ window.DocExporter = (() => {
         rowIdx++;
       };
 
+      const renderReasonSegmentsToExcel = (labelPrefix) => {
+        const segments = U.parseReasonSegments(form);
+        if (!segments.length) {
+          addMergedRow(labelPrefix, false, false, 'justify');
+          return;
+        }
+        let labelDone = false;
+        segments.forEach((seg) => {
+          if (seg.type === 'text') {
+            seg.lines.forEach((lineText) => {
+              if (!labelDone) {
+                labelDone = true;
+                addMergedRow(`${labelPrefix} ${lineText || ''}`.trimEnd(), false, false, 'justify');
+              } else {
+                addMergedRow(lineText || '', false, false, 'justify');
+              }
+            });
+          } else if (seg.type === 'table') {
+            if (!labelDone) {
+              labelDone = true;
+              addMergedRow(labelPrefix, false, false, 'justify');
+            }
+            renderReasonDetailExcelTable(seg.table);
+          }
+        });
+      };
+
       if (tabId === 'tab3') {
         const timeText = form.tripMode === 'single'
           ? `Ngày ${form.fromDay || '...'} tháng ${form.fromMonth || '...'} năm ${form.fromYear || '...'}`
@@ -871,20 +937,18 @@ window.DocExporter = (() => {
         addMergedRow(`Họ và tên người nhận: ${form.fullName || ''}`);
         addMergedRow(`Chức danh: ${form.position || 'Chuyên viên đào tạo'}`);
         addMergedRow(`Nơi đến: ${form.destination || ''}`);
-        addMergedRow(`Lý do đi công tác: ${form.reason || ''}`);
+        renderReasonSegmentsToExcel('Lý do đi công tác:');
         addMergedRow(`Thời gian: ${timeText}`);
         addMergedRow(`Số tiền (bằng số): ${amountNum ? `${amountNum} ${currency}` : ''}`, true);
         addMergedRow(`Bằng chữ: ${amountWords}`, false, false);
       } else if (tabId === 'tab4') {
         addMergedRow(`Họ và tên: ${form.fullName || ''}`);
-        addMergedRow(`Lý do tạm ứng: ${form.reason || ''}`);
-        renderReasonDetailExcelTable();
+        renderReasonSegmentsToExcel('Lý do tạm ứng:');
         addMergedRow(`Số tiền (bằng số): ${amountNum ? `${amountNum} ${currency}` : ''}   Bằng chữ: ${amountWords}`);
       } else {
         addMergedRow(`Họ và tên: ${form.fullName || ''}`);
         addMergedRow(`Chức vụ: ${form.position || 'Chuyên viên đào tạo'}`);
-        addMergedRow(`Lý do thanh toán: ${form.reason || ''}`);
-        renderReasonDetailExcelTable();
+        renderReasonSegmentsToExcel('Lý do thanh toán:');
         addMergedRow(`Số tiền (Bằng số): ${amountNum ? `${amountNum} ${currency}` : ''}   Bằng chữ: ${amountWords}`);
       }
 

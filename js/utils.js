@@ -292,7 +292,7 @@ window.AppUtils = (() => {
   }
 
   function extractLecturerNameFromReason(reasonText) {
-    const raw = String(reasonText || '').trim();
+    const raw = stripReasonTableMarkers(reasonText).trim();
     if (!raw) return '';
 
     const found = [];
@@ -408,7 +408,7 @@ window.AppUtils = (() => {
   }
 
   function extractCourseName(reasonText) {
-    const text = String(reasonText || '').trim();
+    const text = stripReasonTableMarkers(reasonText).trim();
     if (!text) return '';
 
     const cutBeforeBoundary = (s) => {
@@ -448,7 +448,7 @@ window.AppUtils = (() => {
 
   // V3.4: Trích xuất tên đơn vị / công ty từ Lý do (sau "tại công ty / tại đơn vị / tại ...") để đối chiếu khớp giữa Tab 2 và Tab 3
   function extractUnitFromReason(reasonText) {
-    const text = String(reasonText || '').trim();
+    const text = stripReasonTableMarkers(reasonText).trim();
     if (!text) return '';
     const m = text.match(/(?:tại\s+(?:đơn\s*vị\s*)?)((?:công\s*ty|tổng\s*công\s*ty|tập\s*đoàn|chi\s*nhánh|trung\s*tâm|ngân\s*hàng|nhà\s*máy|điện\s*lực|cơ\s*quan|bệnh\s*viện|trường|sở|ban)[^,;\n]{2,120})/i)
       || text.match(/\btại\s+([^,;\n]{3,110})/i);
@@ -1071,10 +1071,121 @@ window.AppUtils = (() => {
     }, 0);
   }
 
-  function hasActiveReasonTable(form) {
-    const tbl = form && form.reasonTable;
+  // ==================== V3.7: HỖ TRỢ ĐA BẢNG (BẢNG 1, 2, 3, 4...) & ICON BẢNG TRONG Ô LÝ DO ====================
+  const REASON_TABLE_MARKER_RX = /(?:📊\s*)?\[Bảng\s*(\d+)\]/gi;
+
+  function makeReasonTableMarker(num) {
+    return `📊[Bảng ${num}]`;
+  }
+
+  function stripReasonTableMarkers(text) {
+    return String(text || '')
+      .replace(REASON_TABLE_MARKER_RX, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function isReasonTableActive(tbl) {
     if (!tbl || !Array.isArray(tbl.rows) || tbl.rows.length === 0) return false;
     return tbl.rows.some((r) => Array.isArray(r) && r.some((cell, ci) => ci > 0 && String(cell || '').trim() !== ''));
+  }
+
+  function getFormReasonTables(form) {
+    if (!form) return [];
+    if (Array.isArray(form.reasonTables)) {
+      return form.reasonTables.map((t, i) => {
+        if (!t.num) t.num = i + 1;
+        if (!t.id) t.id = `rtbl_${t.num}`;
+        if (!Array.isArray(t.columns) || t.columns.length < 3) {
+          t.columns = ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'];
+        }
+        if (!Array.isArray(t.rows)) t.rows = [];
+        if (t.autoFillAmount === undefined) t.autoFillAmount = true;
+        return t;
+      });
+    }
+    // Tương thích ngược hồ sơ cũ (V3.4–V3.6 chỉ có 1 trường form.reasonTable)
+    if (form.reasonTable && isReasonTableActive(form.reasonTable)) {
+      return [{
+        id: 'rtbl_legacy_1',
+        num: 1,
+        columns: Array.isArray(form.reasonTable.columns) && form.reasonTable.columns.length >= 3
+          ? form.reasonTable.columns
+          : ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'],
+        rows: Array.isArray(form.reasonTable.rows) ? form.reasonTable.rows : [],
+        autoFillAmount: form.reasonTable.autoFillAmount !== false
+      }];
+    }
+    return [];
+  }
+
+  function getActiveReasonTables(form) {
+    return getFormReasonTables(form).filter(isReasonTableActive);
+  }
+
+  function hasActiveReasonTable(form) {
+    return getActiveReasonTables(form).length > 0;
+  }
+
+  function computeAllReasonTablesTotal(form, onlyAutoFill = false) {
+    const tables = getActiveReasonTables(form);
+    return tables.reduce((sum, tbl) => {
+      if (onlyAutoFill && tbl.autoFillAmount === false) return sum;
+      return sum + computeReasonTableTotal(tbl);
+    }, 0);
+  }
+
+  // Tách nội dung ô Lý do thành chuỗi các đoạn chữ (giữ nguyên từng lần xuống dòng) xen kẽ các bảng đúng vị trí icon 📊[Bảng N]
+  function parseReasonSegments(form) {
+    const raw = String((form && form.reason) || '').replace(/\r\n/g, '\n');
+    const activeTables = getActiveReasonTables(form);
+    const byNum = new Map();
+    activeTables.forEach((t) => byNum.set(Number(t.num), t));
+
+    const segments = [];
+    const usedNums = new Set();
+    const rx = new RegExp(REASON_TABLE_MARKER_RX.source, 'gi');
+    let lastIndex = 0;
+    let match;
+
+    const pushTextChunk = (chunk, trimLeadingNl, trimTrailingNl) => {
+      let s = chunk;
+      if (trimLeadingNl && s.startsWith('\n')) s = s.slice(1);
+      if (trimTrailingNl && s.endsWith('\n')) s = s.slice(0, -1);
+      if (s === '') return;
+      const lines = s.split('\n');
+      if (lines.length > 0) {
+        segments.push({ type: 'text', lines });
+      }
+    };
+
+    while ((match = rx.exec(raw)) !== null) {
+      const before = raw.slice(lastIndex, match.index);
+      const isAfterTable = segments.length > 0 && segments[segments.length - 1].type === 'table';
+      pushTextChunk(before, isAfterTable, true);
+
+      const tblNum = Number(match[1]);
+      const tbl = byNum.get(tblNum);
+      if (tbl && !usedNums.has(tblNum)) {
+        segments.push({ type: 'table', table: tbl, num: tblNum });
+        usedNums.add(tblNum);
+      }
+      lastIndex = rx.lastIndex;
+    }
+
+    const tail = raw.slice(lastIndex);
+    const tailAfterTable = segments.length > 0 && segments[segments.length - 1].type === 'table';
+    pushTextChunk(tail, tailAfterTable, false);
+
+    // Đảm bảo hồ sơ cũ (không có marker trong chữ) hoặc bảng chưa có marker vẫn hiển thị đầy đủ ở cuối
+    activeTables.forEach((tbl) => {
+      if (!usedNums.has(Number(tbl.num))) {
+        segments.push({ type: 'table', table: tbl, num: Number(tbl.num) });
+        usedNums.add(Number(tbl.num));
+      }
+    });
+
+    return segments;
   }
 
   const VN_PROVINCES = [
@@ -1597,6 +1708,13 @@ window.AppUtils = (() => {
     evaluateExcelFormula,
     formatFormulaNumber,
     evaluateFormulasInText,
+    makeReasonTableMarker,
+    stripReasonTableMarkers,
+    isReasonTableActive,
+    getFormReasonTables,
+    getActiveReasonTables,
+    computeAllReasonTablesTotal,
+    parseReasonSegments,
     hasActiveReasonTable,
     evaluateLocationAgainstRules,
     computeAllowanceByLocation,
