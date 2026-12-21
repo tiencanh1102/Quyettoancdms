@@ -1,5 +1,5 @@
 {
-  "version": "3.5.0",
-  "buildDate": "2026-12-20",
-  "notes": "V3.5.0: Gom trùng Tab 5 Lịch công tác về 1 hàng duy nhất (cùng GV + Nội dung + Đơn vị + Pháp nhân, cột Ngày dạng 15–16, Thứ dạng Ba–Tư, tự tính/lấy Công tác phí chuẩn), xoá 100% hộp thoại trình duyệt 'quyettoancdms.pages.dev cho biết' bằng popup kính mờ iOS, hiển thị icon định dạng đã xuất (Word/Excel/PDF/Chỉ lưu) & bộ lọc nhanh trong Lịch sử, chỉnh hiệu ứng xoá thùng rác về 1,2 giây, tự lưu & tự bật gợi ý Lý do tách riêng theo từng Tab, chống lặp tên giảng viên 5 chữ."
+  "version": "3.6.0",
+  "buildDate": "2026-12-21",
+  "notes": "V3.6.0: Tích hợp bộ tính công thức kiểu Excel (=100+50, =400-(10+20+10), nhân *, chia /, luỹ thừa ^, phần trăm %, và các hàm Excel cơ bản SUM, AVERAGE, MIN, MAX, COUNT, PRODUCT, ROUND, ROUNDUP, ROUNDDOWN, INT, ABS, SQRT, POWER, MOD, IF cùng tham chiếu ô C1, C1:C5) cho Popup Tạo bảng chi tiết, Ô Lý do, Ô Số tiền, Bảng Giảng viên phí và Lịch công tác."
 }
