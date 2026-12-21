@@ -4095,10 +4095,8 @@
         bb.onclick = () => {
           const curStr = reasonEl.value;
           let targetPos = hit.end;
-          if (curStr[targetPos] !== '
-') {
-            reasonEl.value = curStr.slice(0, targetPos) + '
-' + curStr.slice(targetPos);
+          if (curStr[targetPos] !== '\n') {
+            reasonEl.value = curStr.slice(0, targetPos) + '\n' + curStr.slice(targetPos);
             form.reason = reasonEl.value;
           }
           targetPos += 1;
@@ -6521,7 +6519,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.7.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.7.1').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

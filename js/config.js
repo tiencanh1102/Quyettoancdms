@@ -1,5 +1,5 @@
 window.APP_CONFIG = {
-  APP_VERSION: '3.7.0',
+  APP_VERSION: '3.7.1',
   APP_NAME: 'Quyết toán & Theo dõi Đào tạo',
   LOGIN_BRAND_TITLE: 'I OFFICE CDMS',
   SESSION_DURATION_MS: 8 * 60 * 60 * 1000, // 8 giờ
