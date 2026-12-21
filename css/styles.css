@@ -3031,3 +3031,141 @@ body.dark-mode .formula-hint-expr { color: #93c5fd; }
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
   background: rgba(37, 99, 235, 0.07) !important;
 }
+
+
+/* ==================== V3.7 REFINEMENTS ==================== */
+/* 1. Auto-expanding Reason Textarea & Unified Multi-Table Dock */
+.reason-auto-grow {
+  overflow-y: hidden !important;
+  resize: none !important;
+  min-height: 76px;
+  line-height: 1.5;
+  transition: height 0.08s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.reason-tables-dock {
+  margin-top: 7px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(37, 99, 235, 0.32);
+  background: rgba(37, 99, 235, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.reason-tables-dock-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+.reason-tables-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.reason-tbl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 10px;
+  background: var(--glass-strong);
+  border: 1.2px solid rgba(37, 99, 235, 0.36);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-main);
+  cursor: pointer;
+  transition: all 0.16s ease;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.08);
+}
+.reason-tbl-chip:hover {
+  border-color: var(--primary);
+  background: rgba(37, 99, 235, 0.12);
+  transform: translateY(-1px);
+}
+.reason-tbl-chip-sum {
+  color: var(--primary);
+  font-weight: 800;
+}
+body.dark-mode .reason-tbl-chip-sum { color: #93c5fd; }
+.reason-tbl-chip-del {
+  border: none;
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.reason-tbl-chip-del:hover {
+  background: #ef4444;
+  color: #fff;
+}
+
+.reason-cursor-tbl-bar {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 11px;
+  background: rgba(37, 99, 235, 0.1);
+  border: 1px solid rgba(37, 99, 235, 0.36);
+  font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  animation: iosDropdownIn 0.18s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+/* 2. A4 Reason Lines: Exact Newline Preservation + Justify Both Sides */
+.a4-reason-line {
+  text-align: justify;
+  text-justify: inter-word;
+  margin-bottom: 4px;
+  line-height: 1.45;
+}
+.a4-reason-line.a4-reason-blank {
+  min-height: 8px;
+  margin-bottom: 2px;
+}
+
+/* 3. Post-Save / Post-Export Choice Row ("Giữ lại dữ liệu đã xuất" / "Xoá dữ liệu nhập mới") */
+.post-export-choice-bar {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(37, 99, 235, 0.1));
+  border: 1.5px solid rgba(16, 185, 129, 0.45);
+  box-shadow: 0 8px 22px rgba(16, 185, 129, 0.12);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  animation: iosDropdownIn 0.24s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.post-export-choice-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #047857;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+body.dark-mode .post-export-choice-title { color: #6ee7b7; }
+.post-export-choice-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
