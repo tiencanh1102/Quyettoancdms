@@ -3602,3 +3602,251 @@ body.dark-mode .ext-compact-row.has-img {
   .ext-mini-thumb { width: 100%; height: 86px; }
   .mobile-bottom-bar .mob-tab-btn { font-size: 9px; padding: 5px 1px; }
 }
+
+
+/* ==================== V3.9: TẠO CHỨNG CHỈ CHIÊU SINH (1 HOẶC 2 CHỨNG CHỈ / TRANG A4 + DẤU ĐỎ ĐÈ 1/3 CHỮ KÝ) ==================== */
+.ext-subtab-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.cert-assets-box {
+  padding: 11px 12px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, rgba(47, 84, 150, 0.06), rgba(220, 38, 38, 0.05));
+  border: 1.2px solid rgba(47, 84, 150, 0.25);
+  margin-bottom: 13px;
+}
+.cert-assets-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  margin-bottom: 9px;
+}
+.cert-assets-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.cert-asset-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cert-asset-thumb {
+  height: 70px;
+  border-radius: 11px;
+  border: 1.5px dashed var(--input-border);
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 4px;
+}
+.cert-asset-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.cert-date-grid {
+  display: grid;
+  grid-template-columns: 1.45fr 0.75fr 0.75fr 0.95fr;
+  gap: 7px;
+}
+.cert-preview-pager {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--glass-strong);
+  border: 1px solid var(--input-border);
+}
+.cert-a4-preview-wrap {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  cursor: zoom-in;
+}
+.ext-right-preview-scroll .cert-a4-page {
+  zoom: var(--cert-zoom, 0.56);
+  flex-shrink: 0;
+}
+
+/* Exact A4 Certificate Template (210 x 297 mm, matching Ví dụ biểu mẫu 1 & 2 chứng chỉ.doc) */
+.a4-page.cert-a4-page {
+  width: 210mm;
+  height: 297mm;
+  min-height: 297mm;
+  padding: 0;
+  background: #ffffff;
+  color: #2F5496;
+  font-family: Arial, "Be Vietnam Pro", Helvetica, sans-serif;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.cert-a4-page.mode-single {
+  justify-content: center;
+  align-items: center;
+}
+.cert-a4-page.mode-two {
+  justify-content: flex-start;
+  align-items: stretch;
+}
+.cert-half-slot {
+  height: 148.5mm;
+  min-height: 148.5mm;
+  max-height: 148.5mm;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.cert-cut-divider {
+  width: calc(100% - 30mm);
+  margin: 0 auto;
+  border-top: 1px dashed #cbd5e1;
+  height: 0;
+  flex-shrink: 0;
+}
+.cert-cut-spacer {
+  height: 0;
+  flex-shrink: 0;
+}
+.cert-unit-block {
+  width: 100%;
+  padding: 8mm 18mm;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.cert-org-block {
+  margin-bottom: 5.5mm;
+}
+.cert-org-line {
+  font-family: Arial, "Be Vietnam Pro", sans-serif;
+  font-size: 13.5pt;
+  font-weight: 700;
+  line-height: 1.32;
+  color: #2F5496;
+  text-transform: uppercase;
+}
+.cert-main-heading {
+  font-family: Arial, "Be Vietnam Pro", sans-serif;
+  font-size: 24pt;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #2F5496;
+  text-transform: uppercase;
+  margin-bottom: 4mm;
+  letter-spacing: 0.5px;
+}
+.cert-student-name {
+  color: #2F5496;
+  line-height: 1.24;
+  margin-bottom: 4mm;
+  max-width: 100%;
+  word-break: break-word;
+}
+.cert-lead-line {
+  font-family: Arial, "Be Vietnam Pro", sans-serif;
+  font-size: 14pt;
+  font-weight: 700;
+  color: #111111;
+  line-height: 1.35;
+  margin-bottom: 2.5mm;
+}
+.cert-course-block {
+  margin-bottom: 5.5mm;
+  max-width: 174mm;
+}
+.cert-course-line {
+  font-family: Arial, "Be Vietnam Pro", sans-serif;
+  font-size: 14pt;
+  font-weight: 700;
+  color: #2F5496;
+  line-height: 1.36;
+}
+.cert-sign-zone-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
+  padding-right: 4mm;
+}
+.cert-sign-col {
+  width: 96mm;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.cert-date-text {
+  font-family: Arial, "Be Vietnam Pro", sans-serif;
+  font-size: 12pt;
+  font-weight: 700;
+  font-style: italic;
+  color: #2F5496;
+  line-height: 1.4;
+}
+.cert-signer-title {
+  font-family: Arial, "Be Vietnam Pro", sans-serif;
+  font-size: 12.5pt;
+  font-weight: 700;
+  color: #2F5496;
+  line-height: 1.4;
+}
+.cert-sig-stamp-stage {
+  position: relative;
+  width: 78mm;
+  height: 26mm;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cert-sig-img {
+  max-width: 44mm;
+  max-height: 24mm;
+  object-fit: contain;
+  display: block;
+  position: relative;
+  z-index: 1;
+}
+.cert-sig-placeholder {
+  font-size: 10pt;
+  color: #94a3b8;
+  font-style: italic;
+}
+.cert-stamp-img {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  object-fit: contain;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  z-index: 2;
+}
+.cert-signer-name {
+  font-family: Arial, "Be Vietnam Pro", sans-serif;
+  font-size: 12.5pt;
+  font-weight: 700;
+  color: #2F5496;
+  text-transform: uppercase;
+  line-height: 1.35;
+}
+
+@media (max-width: 640px) {
+  .cert-assets-grid { grid-template-columns: 1fr; }
+  .cert-date-grid { grid-template-columns: 1fr 1fr; }
+}
