@@ -6,6 +6,7 @@
   const EXP = window.DocExporter;
   const SYNC = window.SyncEngine;
   const SCHED = window.ScheduleManager;
+  const EXT = window.ExtendedTools;
 
   // ==================== APP STATE ====================
   const state = {
@@ -56,6 +57,9 @@
     sessionTimer: null,
     versionTimer: null,
     destLookupTimer: null,
+    schedSaveTimer: null,
+    schedUnitLookupTimer: null,
+    suppressReasonSuggestUntil: 0,
     unreadAudits: 0,
     lastSeenAuditTs: Number(localStorage.getItem('qtdt_last_audit_ts') || 0),
     settingsOpenSections: { members: false, positions: false, allowance: false, sync: false },
@@ -73,7 +77,8 @@
     lecturer: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="6.8" r="3.4"/><rect x="6.5" y="5.8" width="2.4" height="1.8" rx="0.6"/><rect x="10.1" y="5.8" width="2.4" height="1.8" rx="0.6"/><path d="M8.9 6.6h1.2"/><path d="M3.5 20.5v-1.2a4.6 4.6 0 0 1 4.6-4.6h2.8a4.2 4.2 0 0 1 2.5.8"/><rect x="14.2" y="10.2" width="6.8" height="9.4" rx="1.2"/><path d="M16.2 10.2v9.4"/><path d="M17.8 13.4h1.6"/><path d="M17.8 16h1.6"/></svg>',
     car: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.2" cy="8.2" r="1.5"/><path d="M7.2 12.2c.4-1.2 1.2-1.7 2-1.7s1.6.5 2 1.7"/><path d="M4.5 12.5 6.4 7.8A2 2 0 0 1 8.3 6.5h6.6a2 2 0 0 1 1.8 1.2l1.8 4.8"/><path d="M2.5 13.8a1.5 1.5 0 0 1 1.5-1.3h16a1.5 1.5 0 0 1 1.5 1.5v3a1 1 0 0 1-1 1h-1.5"/><path d="M2.5 13.8V17a1 1 0 0 0 1 1H5"/><path d="M9 18h6"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
     wallet: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>',
-    calendar: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'
+    calendar: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+    spark: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M6.5 14v7"/><path d="M3 17.5h7"/></svg>'
   };
 
   // ==================== TOAST & MODAL HELPERS ====================
@@ -650,13 +655,11 @@
   }
 
   // ==================== DEFAULT FORM & EDITOR BUILDERS ====================
-  function createEmptyForm(tabId, opts = {}) {
+  function createEmptyForm(tabId) {
     const today = U.getTodayParts();
     const pos = getEffectivePositionsForUnit('CDMS');
-    const clearAll = !!opts.clearAll;
-    const defaultName = clearAll
-      ? (state.presets.defaultName || '')
-      : (state.presets.defaultName || (state.currentUser ? state.currentUser.displayName : '') || pos.specialist);
+    // Luôn giữ lại Họ và tên mặc định (tên đã tick Mặc định hoặc tên hiển thị tài khoản) ngay cả khi bấm Xoá dữ liệu nhập mới
+    const defaultName = state.presets.defaultName || (state.currentUser ? state.currentUser.displayName : '') || pos.specialist;
     return {
       id: U.generateId('frm'),
       unitKey: 'CDMS',
@@ -856,10 +859,13 @@
     };
     state.audits.unshift(ev);
     if (state.audits.length > 400) state.audits = state.audits.slice(0, 400);
-    state.pendingAudits.push(ev);
     await DB.set('audits', state.audits);
     updateNotifyBadge();
-    SYNC.logAuditEvent(ev);
+    SYNC.logAuditEvent(ev).then((sent) => {
+      if (!sent) state.pendingAudits.push(ev);
+    }).catch(() => {
+      state.pendingAudits.push(ev);
+    });
   }
 
   function updateNotifyBadge() {
@@ -985,8 +991,17 @@
     if (data.presets && state.currentUser) {
       const lp = state.presets || {};
       const rp = data.presets || {};
-      const delMap = { ...(lp.deletedPresets || {}), ...(rp.deletedPresets || {}) };
-      const addMap = { ...(rp.addedAt || {}), ...(lp.addedAt || {}) };
+      const mergeMaxMap = (m1, m2) => {
+        const res = {};
+        Object.entries(m1 || {}).forEach(([k, v]) => { res[k] = Number(v) || 0; });
+        Object.entries(m2 || {}).forEach(([k, v]) => {
+          const n = Number(v) || 0;
+          if (res[k] === undefined || n > res[k]) res[k] = n;
+        });
+        return res;
+      };
+      const delMap = mergeMaxMap(lp.deletedPresets, rp.deletedPresets);
+      const addMap = mergeMaxMap(lp.addedAt, rp.addedAt);
 
       const mergePresetArr = (key, localArr, remoteArr) => {
         const seen = new Set();
@@ -1040,7 +1055,7 @@
     if (state.currentUser) {
       if (state.activeTab === 'tab5' && (schedulesChanged || opts.isInitialPull)) {
         renderTab5Workspace();
-      } else if (state.activeTab !== 'tab5' && (recordsChanged || opts.isInitialPull)) {
+      } else if (state.activeTab !== 'tab5' && state.activeTab !== 'tab6' && (recordsChanged || opts.isInitialPull)) {
         renderHistoryPanel(state.activeTab);
       }
     }
@@ -1285,6 +1300,9 @@
           adminUser.failedAttempts = 0;
           adminUser.updatedAt = Date.now();
           await DB.set('users', state.users);
+          renderPinPadState('');
+        } else {
+          await refreshUsersForLoginScreen();
           renderPinPadState('');
         }
         showToast(res.message || 'Đã gửi mật khẩu mới về Gmail!', 'success', 4000);
@@ -2265,6 +2283,12 @@
       document.body.classList.remove('split-locked-view');
       fab.classList.add('hidden');
       renderTab5Workspace();
+    } else if (state.activeTab === 'tab6') {
+      document.body.classList.remove('split-locked-view');
+      fab.classList.add('hidden');
+      if (EXT && typeof EXT.renderWorkspace === 'function') {
+        EXT.renderWorkspace(document.getElementById('mainWorkspace'));
+      }
     } else {
       document.body.classList.add('split-locked-view');
       fab.classList.remove('hidden');
@@ -2297,6 +2321,33 @@
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.max(76, el.scrollHeight + 2)}px`;
+  }
+
+  function applyFormattedNumberKeepingCaret(el, rawValue, allowNegative = false) {
+    const prevSel = typeof el.selectionStart === 'number' ? el.selectionStart : rawValue.length;
+    const rawStr = String(rawValue || '');
+    const isNeg = allowNegative && rawStr.trim().startsWith('-');
+    const leftSlice = rawStr.slice(0, prevSel);
+    const digitsBeforeCaret = (leftSlice.match(/\d/g) || []).length;
+    const hadMinusBeforeCaret = isNeg && leftSlice.includes('-');
+
+    const digits = rawStr.replace(/[^\d]/g, '');
+    const storedVal = isNeg ? (digits ? `-${digits}` : '-') : digits;
+    const formatted = storedVal === '-' ? '-' : U.formatNumberVN(storedVal);
+
+    if (el.value !== formatted) {
+      el.value = formatted;
+      let newPos = 0;
+      let seenDigits = 0;
+      if (hadMinusBeforeCaret && formatted.startsWith('-')) newPos = 1;
+      for (let i = 0; i < formatted.length; i++) {
+        if (seenDigits >= digitsBeforeCaret) break;
+        if (/\d/.test(formatted[i])) seenDigits++;
+        newPos = i + 1;
+      }
+      try { el.setSelectionRange(newPos, newPos); } catch (_) {}
+    }
+    return storedVal;
   }
 
   function ensureFormReasonTables(form) {
@@ -2344,9 +2395,13 @@
       return cur.length;
     }
 
-    const pos = (typeof insertAtPos === 'number' && insertAtPos >= 0 && insertAtPos <= cur.length)
+    let pos = (typeof insertAtPos === 'number' && insertAtPos >= 0 && insertAtPos <= cur.length)
       ? insertAtPos
       : cur.length;
+    const insideExisting = findTableMarkerAtCursor(cur, pos);
+    if (insideExisting) {
+      pos = insideExisting.end;
+    }
     const before = cur.slice(0, pos);
     const after = cur.slice(pos);
 
@@ -2455,6 +2510,7 @@
 
     let autoSaveIntervalId = null;
     let deletedExplicitly = false;
+    let savedExplicitly = false;
     let targetCaretAfterClose = null;
 
     const commitAllReasonTableFormulas = () => {
@@ -2483,7 +2539,6 @@
       }
       form.reasonTable = tables[0] || { columns: ['TT', 'Nội dung', 'Chi phí', 'Ghi chú'], rows: [], autoFillAmount: true };
       syncReasonTableAmountToForm(tabId, form);
-      DB.set(`draft_reason_tbl_${tabId}`, { formId: form.id, reasonTables: tables, updatedAt: Date.now() }).catch(() => {});
       refreshLiveA4Preview(tabId);
       const sumHost = document.getElementById('reasonTableSummaryHost');
       if (sumHost) {
@@ -2597,17 +2652,20 @@
           autoSaveIntervalId = null;
         }
         if (deletedExplicitly) return;
-        commitAllReasonTableFormulas();
-        if (!U.isReasonTableActive(tbl)) {
-          // Nếu bảng mới tạo mà người dùng chưa nhập gì -> dọn bỏ tránh để lại bảng rỗng
-          const idx = tables.findIndex((t) => t.id === tbl.id);
-          if (idx >= 0) tables.splice(idx, 1);
-          removeTableMarkerFromReason(form, tbl.num);
-        } else {
-          persistReasonTableDraft(false);
+        if (!savedExplicitly) {
+          commitAllReasonTableFormulas();
+          if (!U.isReasonTableActive(tbl)) {
+            // Nếu bảng mới tạo mà người dùng chưa nhập gì -> dọn bỏ tránh để lại bảng rỗng
+            const idx = tables.findIndex((t) => t.id === tbl.id);
+            if (idx >= 0) tables.splice(idx, 1);
+            removeTableMarkerFromReason(form, tbl.num);
+          } else {
+            persistReasonTableDraft(false);
+          }
         }
         renderFormTabWorkspace(tabId);
         if (targetCaretAfterClose !== null) {
+          state.suppressReasonSuggestUntil = Date.now() + 450;
           requestAnimationFrame(() => {
             const ta = document.getElementById('f_reason');
             if (ta) {
@@ -2615,6 +2673,7 @@
               const safePos = Math.min(targetCaretAfterClose, ta.value.length);
               ta.setSelectionRange(safePos, safePos);
               autoResizeTextarea(ta);
+              closeReasonSuggestDropdown(true);
             }
           });
         }
@@ -2697,9 +2756,11 @@
                   setRtFormulaBar('is-error', `<span>⚠️ Lỗi công thức tại ô <strong>${cellCoord}</strong>: ${U.escapeHtml(res.error || 'Chưa hợp lệ')}</span>`);
                   return false;
                 }
+                const isNeg = curVal.trim().startsWith('-');
                 const digits = curVal.replace(/[^\d]/g, '');
-                tbl.rows[ri][ci] = digits;
-                el.value = U.formatNumberVN(digits);
+                const signed = (isNeg && digits) ? `-${digits}` : digits;
+                tbl.rows[ri][ci] = signed;
+                el.value = U.formatNumberVN(signed);
                 el.classList.remove('formula-cell-editing');
                 updateTotalLive();
                 return false;
@@ -2745,9 +2806,8 @@
                   return;
                 }
                 el.classList.remove('formula-cell-editing');
-                const digits = raw.replace(/[^\d]/g, '');
-                tbl.rows[ri][ci] = digits;
-                el.value = U.formatNumberVN(digits);
+                const storedVal = applyFormattedNumberKeepingCaret(el, raw, true);
+                tbl.rows[ri][ci] = storedVal === '-' ? '' : storedVal;
                 updateTotalLive();
                 setRtFormulaBar('', defaultFormulaHintHtml);
               } else {
@@ -2844,8 +2904,17 @@
         bindInner();
 
         root.querySelector('#rtSaveBtn').onclick = () => {
-          persistReasonTableDraft(true);
-          showToast(`Đã lưu Bảng ${tbl.num} & chèn icon 📊[Bảng ${tbl.num}] vào ô Lý do!`, 'success', 2400);
+          savedExplicitly = true;
+          commitAllReasonTableFormulas();
+          if (!U.isReasonTableActive(tbl)) {
+            const idx = tables.findIndex((t) => t.id === tbl.id);
+            if (idx >= 0) tables.splice(idx, 1);
+            removeTableMarkerFromReason(form, tbl.num);
+            showToast(`Bảng ${tbl.num} chưa có nội dung nào`, 'info', 2000);
+          } else {
+            persistReasonTableDraft(true);
+            showToast(`Đã lưu Bảng ${tbl.num} & chèn icon 📊[Bảng ${tbl.num}] vào ô Lý do!`, 'success', 2400);
+          }
           closeModal();
         };
 
@@ -2963,7 +3032,7 @@
         state.editingRecordId[tabId] = null;
         state.editors[tabId] = {
           layoutMode: (state.editors[tabId] && state.editors[tabId].layoutMode) || 'two',
-          forms: [createEmptyForm(tabId, { clearAll: true })],
+          forms: [createEmptyForm(tabId)],
           activeFormIdx: 0,
           hasAttachments: false,
           singleAttHalf: false,
@@ -4114,6 +4183,7 @@
 
     reasonEl.onfocus = () => {
       autoResizeTextarea(reasonEl);
+      if (Date.now() < (state.suppressReasonSuggestUntil || 0)) return;
       if (!reasonEl.value.trim().startsWith('=')) renderReasonSuggestDropdown(tabId, form, reasonEl.value);
     };
     reasonEl.onclick = () => {
@@ -4235,9 +4305,8 @@
         return;
       }
       amtInp.classList.remove('formula-cell-editing');
-      const digits = raw.replace(/[^\d]/g, '');
+      const digits = applyFormattedNumberKeepingCaret(e.target, raw, false);
       form.amount = digits;
-      e.target.value = U.formatNumberVN(digits);
       document.getElementById('f_amountWords').textContent = U.numberToVietnameseWords(digits, form.currency) || 'Nhập số tiền để tự động chuyển sang chữ...';
       refreshLiveA4Preview(tabId);
     };
@@ -4511,7 +4580,8 @@
 
     await persistAll(true);
     const tabName = (CFG.TABS.find((t) => t.id === tabId) || {}).name || tabId;
-    await recordAudit(existingId ? 'edit' : 'export', `${actionLabel} [${tabName}] - ${unitShort} - ${U.formatNumberVN(totalAmount)} ${rec.currency} (${first.reason || 'Không ghi chú'})`, { recordId: rec.id, tabId });
+    const cleanAuditReason = U.stripReasonTableMarkers(first.reason || '') || 'Không ghi chú';
+    await recordAudit(existingId ? 'edit' : 'export', `${actionLabel} [${tabName}] - ${unitShort} - ${U.formatNumberVN(totalAmount)} ${rec.currency} (${cleanAuditReason})`, { recordId: rec.id, tabId });
     renderHistoryPanel(tabId);
     triggerImmediateSyncUp();
     return rec;
@@ -4663,10 +4733,12 @@
                 <div class="history-unit-label">🏢 Đơn vị: ${U.escapeHtml(un)} (${unitMap[un].length})</div>
                 ${unitMap[un].map((rec) => {
                   const f0 = rec.forms[0] || {};
+                  const cleanHistReason = U.stripReasonTableMarkers(f0.reason || '') || '(Chưa ghi lý do)';
+                  const tblCnt = U.getActiveReasonTables(f0).length;
                   return `
                     <div class="history-item-card">
                       <div class="history-item-meta">
-                        <div class="history-item-title">${U.escapeHtml(f0.reason || '(Chưa ghi lý do)')}${renderExportFormatBadgesHtml(rec)}</div>
+                        <div class="history-item-title">${U.escapeHtml(cleanHistReason)}${tblCnt ? ` <span class="fmt-badge fmt-docx">📊 ${tblCnt} bảng</span>` : ''}${renderExportFormatBadgesHtml(rec)}</div>
                         <div class="history-item-sub">
                           👤 ${U.escapeHtml(f0.fullName || '')} &nbsp;|&nbsp;
                           💰 <strong>${U.formatNumberVN(rec.totalAmount)} ${U.escapeHtml(rec.currency || 'VNĐ')}</strong> &nbsp;|&nbsp;
@@ -4983,14 +5055,23 @@
     }
   }
 
-  async function saveScheduleDraft() {
+  async function saveScheduleDraft(lightOnly = false) {
+    if (state.schedSaveTimer) {
+      clearTimeout(state.schedSaveTimer);
+      state.schedSaveTimer = null;
+    }
     const key = getScheduleKey(state.schedMonth, state.schedYear);
     if (state.schedEditingHistoryId) {
       const hist = state.schedules.find((s) => s.id === state.schedEditingHistoryId);
       if (hist) {
         hist.rows = JSON.parse(JSON.stringify(state.schedRows));
         hist.updatedAt = Date.now();
-        await persistAll(true);
+        if (lightOnly) {
+          await DB.set('schedules', state.schedules);
+          SYNC.markDirty();
+        } else {
+          await persistAll(true);
+        }
         return hist;
       }
     }
@@ -5011,8 +5092,21 @@
     }
     draft.rows = JSON.parse(JSON.stringify(state.schedRows));
     draft.updatedAt = Date.now();
-    await persistAll(true);
+    if (lightOnly) {
+      await DB.set('schedules', state.schedules);
+      SYNC.markDirty();
+    } else {
+      await persistAll(true);
+    }
     return draft;
+  }
+
+  function scheduleDebouncedDraftSave() {
+    if (state.schedSaveTimer) clearTimeout(state.schedSaveTimer);
+    state.schedSaveTimer = setTimeout(() => {
+      state.schedSaveTimer = null;
+      saveScheduleDraft(true).catch(() => {});
+    }, 380);
   }
 
   async function archiveScheduleToHistory(month, year, rows, isAuto = false) {
@@ -5230,9 +5324,10 @@
     };
 
     ws.querySelectorAll('[data-sr]').forEach((inp) => {
-      inp.oninput = async () => {
+      inp.oninput = () => {
         const idx = Number(inp.dataset.sr);
         const field = inp.dataset.sf;
+        if (!state.schedRows[idx]) return;
         state.schedRows[idx][field] = inp.value;
         if (field === 'day') {
           const wd = SCHED.formatWeekdayForDayInput(state.schedYear, state.schedMonth, inp.value);
@@ -5242,14 +5337,18 @@
         }
         if (field === 'unit') {
           const val = inp.value;
-          const res = await U.resolveDestinationAllowance(val, state.allowanceRules);
-          if (state.schedRows[idx] && state.schedRows[idx].unit === val) {
-            state.schedRows[idx].allowance = res.amount;
-            const feeInp = ws.querySelector(`[data-sr="${idx}"][data-sf="allowance"]`);
-            if (feeInp) feeInp.value = res.amount;
-          }
+          if (state.schedUnitLookupTimer) clearTimeout(state.schedUnitLookupTimer);
+          state.schedUnitLookupTimer = setTimeout(async () => {
+            const res = await U.resolveDestinationAllowance(val, state.allowanceRules);
+            if (state.schedRows[idx] && state.schedRows[idx].unit === val) {
+              state.schedRows[idx].allowance = res.amount;
+              const feeInp = ws.querySelector(`[data-sr="${idx}"][data-sf="allowance"]`);
+              if (feeInp) feeInp.value = res.amount;
+              scheduleDebouncedDraftSave();
+            }
+          }, 520);
         }
-        await saveScheduleDraft();
+        scheduleDebouncedDraftSave();
       };
       const commitSchedFormula = async () => {
         if (!inp.value.includes('=')) return false;
@@ -5259,7 +5358,7 @@
         if (res.changed) {
           state.schedRows[idx][field] = res.text;
           inp.value = res.text;
-          await saveScheduleDraft();
+          await saveScheduleDraft(true);
           if (field === 'allowance') renderTab5Workspace();
           return true;
         }
@@ -5271,7 +5370,12 @@
           await commitSchedFormula();
         }
       };
-      inp.onblur = async () => { await commitSchedFormula(); };
+      inp.onblur = async () => {
+        const applied = await commitSchedFormula();
+        if (!applied && state.schedSaveTimer) {
+          await saveScheduleDraft(true);
+        }
+      };
     });
 
     ws.querySelectorAll('[data-sdel]').forEach((btn) => {
@@ -5931,15 +6035,25 @@
       </div>
     `;
 
+    let cleanupSettingsListeners = null;
     openModal({
       title: isAdmin ? `⚙️ Cài đặt Quản trị viên (V${CFG.APP_VERSION})` : `⚙️ Cài đặt Thành viên (V${CFG.APP_VERSION})`,
       size: 'modal-lg',
       bodyHtml: isAdmin ? adminBodyHtml : memberBodyHtml,
-      onMount: (root) => bindSettingsModalEvents(root, isAdmin)
+      onBeforeClose: () => {
+        if (typeof cleanupSettingsListeners === 'function') {
+          cleanupSettingsListeners();
+          cleanupSettingsListeners = null;
+        }
+      },
+      onMount: (root) => {
+        cleanupSettingsListeners = bindSettingsModalEvents(root, isAdmin);
+      }
     });
   }
 
   function bindSettingsModalEvents(root, isAdmin) {
+    const cleanups = [];
     const u = state.currentUser;
     let tempLogo = u.logo || '';
     let tempSig = u.signature || '';
@@ -6171,6 +6285,7 @@
       canvas.addEventListener('mousedown', startDraw);
       canvas.addEventListener('mousemove', moveDraw);
       window.addEventListener('mouseup', endDraw);
+      cleanups.push(() => window.removeEventListener('mouseup', endDraw));
       canvas.addEventListener('touchstart', startDraw, { passive: false });
       canvas.addEventListener('touchmove', moveDraw, { passive: false });
       canvas.addEventListener('touchend', endDraw);
@@ -6209,7 +6324,7 @@
           await recordAudit('edit', `Thành viên "${newName}" đã cập nhật thông tin hiển thị / chữ ký cá nhân.`);
         }
         renderHeaderIdentity();
-        if (state.activeTab !== 'tab5') refreshLiveA4Preview(state.activeTab);
+        if (state.activeTab !== 'tab5' && state.activeTab !== 'tab6') refreshLiveA4Preview(state.activeTab);
         showToast('Đã lưu thông tin & chữ ký cá nhân!', 'success');
       };
     }
@@ -6279,7 +6394,7 @@
           });
         });
         await persistAll(true);
-        if (state.activeTab !== 'tab5') renderFormTabWorkspace(state.activeTab);
+        if (state.activeTab !== 'tab5' && state.activeTab !== 'tab6') renderFormTabWorkspace(state.activeTab);
         showToast(`Đã lưu Mục chức vụ cho đơn vị ${unitKey}!`, 'success');
       };
     }
@@ -6391,6 +6506,9 @@
         });
       };
     }
+    return () => {
+      cleanups.forEach((fn) => { try { fn(); } catch (_) {} });
+    };
   }
 
   // ==================== GLOBAL EVENTS & BOOT ====================
@@ -6501,7 +6619,7 @@
     }, { passive: true });
 
     document.getElementById('mobilePreviewFab').onclick = () => {
-      if (state.activeTab === 'tab5') return;
+      if (state.activeTab === 'tab5' || state.activeTab === 'tab6') return;
       openFullA4ViewerModal(state.activeTab);
     };
 
@@ -6519,7 +6637,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.7.1').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.8.0').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
@@ -6530,6 +6648,18 @@
     }, 5 * 60 * 1000);
 
     await loadLocalData();
+    if (EXT && typeof EXT.init === 'function') {
+      EXT.init({
+        showToast,
+        openModal,
+        closeModal,
+        getCurrentUser: () => state.currentUser,
+        getAdminLogo: () => {
+          const adm = state.users.find((x) => x.role === 'admin');
+          return (adm && adm.logo) || './assets/icon.svg';
+        }
+      });
+    }
     bindGlobalEvents();
     await SYNC.detectCloudflareProxy();
 

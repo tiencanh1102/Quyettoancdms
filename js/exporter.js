@@ -767,8 +767,8 @@ window.DocExporter = (() => {
       });
     });
     const colWidths = maxCols === 4
-      ? [12, 34, 22, 24]
-      : Array.from({ length: maxCols }, (_, i) => (i === 0 ? 8 : (i === 1 ? 30 : 18)));
+      ? [15, 33, 21, 23]
+      : Array.from({ length: maxCols }, (_, i) => (i === 0 ? 12 : (i === 1 ? 30 : 18)));
     ws.columns = colWidths.map((w) => ({ width: w }));
     const totalSheetChars = colWidths.reduce((a, b) => a + b, 0);
     const lastColLetter = excelColLetter(maxCols);
@@ -830,16 +830,32 @@ window.DocExporter = (() => {
         );
         if (activeRows.length === 0) return;
 
+        const hasTrailingSpan = cols.length < maxCols;
+        const lastColSpanWidth = hasTrailingSpan
+          ? colWidths.slice(cols.length - 1).reduce((a, b) => a + b, 0)
+          : (colWidths[cols.length - 1] || 18);
+
         // Header row
         let headMaxH = 24;
         cols.forEach((h, ci) => {
+          const isLastCol = ci === cols.length - 1;
+          if (isLastCol && hasTrailingSpan) {
+            ws.mergeCells(`${excelColLetter(ci + 1)}${rowIdx}:${lastColLetter}${rowIdx}`);
+          }
           const c = ws.getCell(`${excelColLetter(ci + 1)}${rowIdx}`);
           c.value = String(h || '');
           c.font = { ...fontBase, bold: true, size: 11.5 };
           c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
           c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
           c.border = thinBorder;
-          const rh = calcExcelRowHeight(h, colWidths[ci] || 18, 17, 8);
+          if (isLastCol && hasTrailingSpan) {
+            for (let sc = ci + 1; sc < maxCols; sc++) {
+              const scCell = ws.getCell(`${excelColLetter(sc + 1)}${rowIdx}`);
+              scCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+              scCell.border = thinBorder;
+            }
+          }
+          const rh = calcExcelRowHeight(h, isLastCol ? lastColSpanWidth : (colWidths[ci] || 18), 17, 8);
           if (rh > headMaxH) headMaxH = rh;
         });
         ws.getRow(rowIdx).height = headMaxH;
@@ -850,6 +866,10 @@ window.DocExporter = (() => {
         activeRows.forEach((row, ri) => {
           let rowMaxH = 23;
           cols.forEach((_, ci) => {
+            const isLastCol = ci === cols.length - 1;
+            if (isLastCol && hasTrailingSpan) {
+              ws.mergeCells(`${excelColLetter(ci + 1)}${rowIdx}:${lastColLetter}${rowIdx}`);
+            }
             const rawVal = ci === 0 ? String(ri + 1) : (row[ci] || '');
             const val = ci === costIdx && rawVal ? U.formatNumberVN(rawVal) : rawVal;
             const c = ws.getCell(`${excelColLetter(ci + 1)}${rowIdx}`);
@@ -861,7 +881,12 @@ window.DocExporter = (() => {
               wrapText: true
             };
             c.border = thinBorder;
-            const rh = calcExcelRowHeight(val, colWidths[ci] || 18, 17.5, 10);
+            if (isLastCol && hasTrailingSpan) {
+              for (let sc = ci + 1; sc < maxCols; sc++) {
+                ws.getCell(`${excelColLetter(sc + 1)}${rowIdx}`).border = thinBorder;
+              }
+            }
+            const rh = calcExcelRowHeight(val, isLastCol ? lastColSpanWidth : (colWidths[ci] || 18), 17.5, 10);
             if (rh > rowMaxH) rowMaxH = rh;
           });
           ws.getRow(rowIdx).height = rowMaxH;
@@ -877,20 +902,26 @@ window.DocExporter = (() => {
           lblCell.value = 'Tổng cộng';
           lblCell.font = { ...fontBase, bold: true, size: 11.5 };
           lblCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+          const totIsLast = costIdx === cols.length - 1;
+          if (totIsLast && hasTrailingSpan) {
+            ws.mergeCells(`${excelColLetter(costIdx + 1)}${rowIdx}:${lastColLetter}${rowIdx}`);
+          } else if (hasTrailingSpan && cols.length > costIdx + 1) {
+            ws.mergeCells(`${excelColLetter(cols.length)}${rowIdx}:${lastColLetter}${rowIdx}`);
+          }
           const totCell = ws.getCell(`${excelColLetter(costIdx + 1)}${rowIdx}`);
           totCell.value = totalStr;
           totCell.font = { ...fontBase, bold: true, size: 11.5 };
           totCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-          for (let ci = 0; ci < cols.length; ci++) {
+          for (let ci = 0; ci < maxCols; ci++) {
             ws.getCell(`${excelColLetter(ci + 1)}${rowIdx}`).border = thinBorder;
           }
         } else {
-          ws.mergeCells(`A${rowIdx}:${excelColLetter(cols.length)}${rowIdx}`);
+          ws.mergeCells(`A${rowIdx}:${lastColLetter}${rowIdx}`);
           const c = ws.getCell(`A${rowIdx}`);
           c.value = `Tổng cộng: ${totalStr}`;
           c.font = { ...fontBase, bold: true, size: 11.5 };
           c.alignment = { horizontal: 'center', vertical: 'middle' };
-          for (let ci = 0; ci < cols.length; ci++) {
+          for (let ci = 0; ci < maxCols; ci++) {
             ws.getCell(`${excelColLetter(ci + 1)}${rowIdx}`).border = thinBorder;
           }
         }
@@ -988,7 +1019,8 @@ window.DocExporter = (() => {
         const sigDataUrl = window.DocTemplates.resolveSlotSignature(form, slot.key, signatureDataUrl);
         if (sigDataUrl) {
           const imgId = wb.addImage({ base64: sigDataUrl, extension: 'png' });
-          ws.addImage(imgId, { tl: { col: slot.colNum + 0.12, row: rowIdx + 0.15 }, ext: { width: 120, height: 64 } });
+          const sigW = slot.colNum === 0 ? 104 : 118;
+          ws.addImage(imgId, { tl: { col: slot.colNum + 0.08, row: rowIdx + 0.15 }, ext: { width: sigW, height: 60 } });
         }
       });
 

@@ -1,5 +1,5 @@
 window.APP_CONFIG = {
-  APP_VERSION: '3.7.1',
+  APP_VERSION: '3.8.0',
   APP_NAME: 'Quyết toán & Theo dõi Đào tạo',
   LOGIN_BRAND_TITLE: 'I OFFICE CDMS',
   SESSION_DURATION_MS: 8 * 60 * 60 * 1000, // 8 giờ
@@ -86,7 +86,8 @@ window.APP_CONFIG = {
     { id: 'tab2', name: 'Giảng viên phí', shortName: 'GV phí', icon: 'lecturer', color: 'rose' },
     { id: 'tab3', name: 'Công tác phí', shortName: 'Công tác', icon: 'car', color: 'cyan' },
     { id: 'tab4', name: 'Đề nghị tạm ứng', shortName: 'Tạm ứng', icon: 'wallet', color: 'amber' },
-    { id: 'tab5', name: 'Lịch công tác', shortName: 'Lịch CT', icon: 'calendar', color: 'violet' }
+    { id: 'tab5', name: 'Lịch công tác', shortName: 'Lịch CT', icon: 'calendar', color: 'violet' },
+    { id: 'tab6', name: 'Chức năng mở rộng', shortName: 'Mở rộng', icon: 'spark', color: 'emerald' }
   ],
   DEFAULT_LECTURER_COLUMNS: [
     'TT',

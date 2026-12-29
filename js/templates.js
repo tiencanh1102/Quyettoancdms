@@ -167,23 +167,24 @@ window.DocTemplates = (() => {
     const currency = form.currency || 'VNĐ';
     const amountNum = U.formatNumberVN(form.amount);
     const amountWords = U.numberToVietnameseWords(form.amount, currency);
+    const cleanReason = U.stripReasonTableMarkers(form.reason || '');
 
     if (tabId === 'tab3') {
       h += estimateWrappedLines(`Họ và tên người nhận: ${form.fullName || ''}`, 76) * LINE_MM + 1.5;
       h += estimateWrappedLines(`Chức danh: ${form.position || 'Chuyên viên đào tạo'}`, 76) * LINE_MM + 1.5;
       h += estimateWrappedLines(`Nơi đến: ${form.destination || ''}`, 76) * LINE_MM + 1.5;
-      h += estimateWrappedLines(`Lý do đi công tác: ${form.reason || ''}`, 74) * LINE_MM + 1.8;
+      h += estimateWrappedLines(`Lý do đi công tác: ${cleanReason}`, 74) * LINE_MM + 1.8;
       h += 1 * LINE_MM + 1.5;
       h += 1 * LINE_MM + 1.5;
       h += estimateWrappedLines(`Bằng chữ: ${amountWords}`, 74) * LINE_MM + 1.5;
     } else if (tabId === 'tab4') {
       h += estimateWrappedLines(`Họ và tên: ${form.fullName || ''}`, 76) * LINE_MM + 1.5;
-      h += estimateWrappedLines(`Lý do tạm ứng: ${form.reason || ''}`, 74) * LINE_MM + 1.8;
+      h += estimateWrappedLines(`Lý do tạm ứng: ${cleanReason}`, 74) * LINE_MM + 1.8;
       h += estimateWrappedLines(`Số tiền (bằng số): ${amountNum} ${currency}   Bằng chữ: ${amountWords}`, 74) * LINE_MM + 1.5;
     } else {
       h += estimateWrappedLines(`Họ và tên: ${form.fullName || ''}`, 76) * LINE_MM + 1.5;
       h += estimateWrappedLines(`Chức vụ: ${form.position || 'Chuyên viên đào tạo'}`, 76) * LINE_MM + 1.5;
-      h += estimateWrappedLines(`Lý do thanh toán: ${form.reason || ''}`, 74) * LINE_MM + 1.8;
+      h += estimateWrappedLines(`Lý do thanh toán: ${cleanReason}`, 74) * LINE_MM + 1.8;
       h += estimateWrappedLines(`Số tiền (Bằng số): ${amountNum} ${currency}   Bằng chữ: ${amountWords}`, 74) * LINE_MM + 1.5;
     }
 

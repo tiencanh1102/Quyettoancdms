@@ -416,13 +416,16 @@ window.SyncEngine = (() => {
 
   async function logAuditEvent(eventObj) {
     const endpoint = getActiveScriptEndpoint();
-    if (!endpoint) return;
+    if (!endpoint) return false;
     try {
-      await callBackend({
+      const res = await callBackend({
         action: 'appendAudit',
         event: eventObj
       });
-    } catch (_) {}
+      return !!(res && res.ok);
+    } catch (_) {
+      return false;
+    }
   }
 
   function startAutoLoop(getUser, onMerge, buildPayload) {

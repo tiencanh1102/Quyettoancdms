@@ -40,7 +40,9 @@ window.AppUtils = (() => {
   }
 
   function numberToVietnameseWords(rawAmount, currency = 'VNĐ') {
-    const cleaned = String(rawAmount || '').replace(/[^\d]/g, '');
+    const rawStr = String(rawAmount ?? '').trim();
+    const isNegative = rawStr.startsWith('-');
+    const cleaned = rawStr.replace(/[^\d]/g, '');
     if (!cleaned) return '';
     let n = parseInt(cleaned, 10);
     if (isNaN(n)) return '';
@@ -72,19 +74,28 @@ window.AppUtils = (() => {
 
     let sentence = words.join(' ').replace(/\s+/g, ' ').trim();
     if (!sentence) return '';
-    sentence = sentence.charAt(0).toUpperCase() + sentence.slice(1);
+    sentence = isNegative ? `Âm ${sentence}` : (sentence.charAt(0).toUpperCase() + sentence.slice(1));
     return `${sentence} ${unitText}`;
   }
 
   function formatNumberVN(raw) {
-    const digits = String(raw || '').replace(/[^\d]/g, '');
-    if (!digits) return '';
-    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const str = String(raw ?? '').trim();
+    if (!str) return '';
+    const isNeg = str.startsWith('-');
+    const digits = str.replace(/[^\d]/g, '');
+    if (!digits) return isNeg ? '-' : '';
+    const formatted = digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return isNeg && digits !== '0' ? `-${formatted}` : formatted;
   }
 
   function parseNumberVN(raw) {
-    const digits = String(raw || '').replace(/[^\d]/g, '');
-    return digits ? parseInt(digits, 10) : 0;
+    const str = String(raw ?? '').trim();
+    if (!str) return 0;
+    const isNeg = str.startsWith('-');
+    const digits = str.replace(/[^\d]/g, '');
+    if (!digits) return 0;
+    const val = parseInt(digits, 10);
+    return isNeg ? -val : val;
   }
 
   function escapeHtml(str) {
