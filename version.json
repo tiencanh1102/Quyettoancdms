@@ -1,5 +1,5 @@
 {
-  "version": "3.8.1",
+  "version": "3.8.2",
   "buildDate": "2026-12-29",
-  "notes": "V3.8.1: Sửa triệt để lỗi hiển thị CCCD (gọn gàng đúng 2 mặt, giao diện chia 2 cột giống Tab Chi phí đi lớp, bấm vào biểu mẫu A4 để phóng to zoom tuỳ ý, tự bảo vệ CSS không bao giờ vỡ khung ảnh); nâng cấp thuật toán nhận diện bằng cấp chuẩn CamScanner (hàn liền nếp gấp giữa bằng 2 trang, không cắt nửa tờ A4, tự xoay đúng chiều kể cả ảnh chụp ngược 180°, kéo góc 60fps không lag, làm sáng rõ khử bóng); nâng cấp phông chữ tiếng Việt Be Vietnam Pro và hiệu ứng nền kính lỏng đẹp mắt."
+  "notes": "V3.8.2: Bổ sung hiệu ứng tải lên hạt hoà tan đồng bộ cho toàn bộ mục Chức năng mở rộng (CCCD, Bằng cấp, Logo QR); nâng cấp mạnh thuật toán tự nhận diện 4 cạnh CCCD (đa chiến lược + khớp thẳng 4 cạnh IRLS + lớp bảo vệ chống cắt phạm chữ bên trong thẻ); bổ sung lưu & đồng bộ Lịch sử tạo mã QR riêng theo từng tài khoản (Link & Văn bản); loại bỏ mục QR từ hình ảnh cần R2 để tránh lỗi khi chưa cấu hình R2."
 }
