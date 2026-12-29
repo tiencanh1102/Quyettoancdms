@@ -18,6 +18,7 @@
     records: [],
     schedules: [],
     qrHistory: [],
+    certAssets: {},
     lecturerTable: {
       columns: [...CFG.DEFAULT_LECTURER_COLUMNS],
       rows: []
@@ -755,6 +756,7 @@
     state.records = await DB.get('records', []);
     state.schedules = await DB.get('schedules', []);
     state.qrHistory = await DB.get('qrHistory', []);
+    state.certAssets = await DB.get('certAssets', {}) || {};
     state.audits = await DB.get('audits', []);
     state.tombstones = await DB.get('tombstones', []);
 
@@ -807,6 +809,7 @@
     await DB.set('records', state.records);
     await DB.set('schedules', state.schedules);
     await DB.set('qrHistory', state.qrHistory);
+    await DB.set('certAssets', state.certAssets);
     await DB.set('lecturerTable', state.lecturerTable);
     await DB.set('positionsConfig', state.positionsConfig);
     await DB.set('allowanceRules', state.allowanceRules);
@@ -907,6 +910,16 @@
     state.qrHistory = state.qrHistory.filter((x) => x.id !== id);
     await persistAll(true);
     await recordAudit('delete', `Xoá mã QR lịch sử (${target?.title || target?.payload?.slice(0, 40) || id})`);
+    triggerImmediateSyncUp();
+  }
+
+  async function saveCertUnitAssets(unitKey, unitData) {
+    const key = String(unitKey || 'CDMS');
+    state.certAssets = state.certAssets || {};
+    state.certAssets[key] = { ...unitData, updatedAt: Date.now() };
+    await DB.set('certAssets', state.certAssets);
+    SYNC.markDirty();
+    await recordAudit('edit', `Cập nhật Chữ ký & Con dấu chứng chỉ cho đơn vị [${key}]`);
     triggerImmediateSyncUp();
   }
 
@@ -1045,6 +1058,21 @@
       qrChanged = (prevQrSig !== nextQrSig);
     }
 
+    let certAssetsChanged = false;
+    if (data.certAssets && typeof data.certAssets === 'object') {
+      state.certAssets = state.certAssets || {};
+      Object.entries(data.certAssets).forEach(([uKey, rObj]) => {
+        if (!rObj || typeof rObj !== 'object') return;
+        const lObj = state.certAssets[uKey];
+        const rTs = Number(rObj.updatedAt) || 0;
+        const lTs = lObj ? (Number(lObj.updatedAt) || 0) : -1;
+        if (!lObj || rTs >= lTs) {
+          state.certAssets[uKey] = { ...rObj };
+          certAssetsChanged = true;
+        }
+      });
+    }
+
     if (data.lecturerTable && Array.isArray(data.lecturerTable.columns)) {
       const rTs = Number(data.lecturerTable.updatedAt) || 0;
       const lTs = Number(state.lecturerTable.updatedAt) || 0;
@@ -1129,8 +1157,9 @@
     if (state.currentUser) {
       if (state.activeTab === 'tab5' && (schedulesChanged || opts.isInitialPull)) {
         renderTab5Workspace();
-      } else if (state.activeTab === 'tab6' && (qrChanged || opts.isInitialPull)) {
-        if (EXT && typeof EXT.refreshQrHistoryPanel === 'function') EXT.refreshQrHistoryPanel();
+      } else if (state.activeTab === 'tab6') {
+        if ((qrChanged || opts.isInitialPull) && EXT && typeof EXT.refreshQrHistoryPanel === 'function') EXT.refreshQrHistoryPanel();
+        if ((certAssetsChanged || opts.isInitialPull) && EXT && typeof EXT.refreshCertAssetsView === 'function') EXT.refreshCertAssetsView();
       } else if (state.activeTab !== 'tab5' && state.activeTab !== 'tab6' && (recordsChanged || opts.isInitialPull)) {
         renderHistoryPanel(state.activeTab);
       }
@@ -1161,6 +1190,7 @@
       records: lightRecords,
       schedules: scopedSchedules,
       qrHistory: scopedQrHistory,
+      certAssets: state.certAssets || {},
       tombstones: state.tombstones || [],
       lecturerTable: state.lecturerTable,
       positionsConfig: isAdmin ? state.positionsConfig : undefined,
@@ -6727,7 +6757,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.8.2').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.9.0').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
@@ -6755,7 +6785,9 @@
         showConfirmDelete,
         getQrHistory: getUserVisibleQrHistory,
         saveQrHistoryItem,
-        deleteQrHistoryItem
+        deleteQrHistoryItem,
+        getCertAssets: () => state.certAssets || {},
+        saveCertUnitAssets
       });
     }
     bindGlobalEvents();

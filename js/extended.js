@@ -38,7 +38,8 @@ window.ExtendedTools = (() => {
     magic: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m15 4-1 4-4 1 4 1 1 4 1-4 4-1-4-1-1-4Z"/><path d="M5 14l-.5 2-2 .5 2 .5.5 2 .5-2 2-.5-2-.5-.5-2Z"/></svg>',
     pdf: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg>',
     trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
-    download: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
+    download: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    cert: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="5.5"/><path d="M8.5 13.2 7 22l5-2.8L17 22l-1.5-8.8"/></svg>'
   };
 
   // ==================== MODULE STATE ====================
@@ -92,7 +93,9 @@ window.ExtendedTools = (() => {
     showConfirmDelete: (msg, onOk) => { if (typeof onOk === 'function') onOk(); },
     getQrHistory: () => [],
     saveQrHistoryItem: async () => null,
-    deleteQrHistoryItem: async () => {}
+    deleteQrHistoryItem: async () => {},
+    getCertAssets: () => ({}),
+    saveCertUnitAssets: async () => {}
   };
 
   let lastContainerEl = null;
@@ -1702,6 +1705,10 @@ window.ExtendedTools = (() => {
         tabId: null,
         interactive: false
       });
+    } else if (mode === 'cert') {
+      if (window.CertificateBuilder && typeof window.CertificateBuilder.openZoomedCertPreview === 'function') {
+        window.CertificateBuilder.openZoomedCertPreview();
+      }
     } else if (mode === 'qr' && extState.qr.cardPngUrl) {
       hostCallbacks.openModal({
         title: 'Xem phóng to Mã QR (1600px sắc nét)',
@@ -2420,16 +2427,53 @@ window.ExtendedTools = (() => {
     bindQrHistoryEvents(panel);
   }
 
+  let certPreviewObserver = null;
+
+  function attachCertPreviewZoom(scrollBox) {
+    if (certPreviewObserver) {
+      try { certPreviewObserver.disconnect(); } catch (_) {}
+      certPreviewObserver = null;
+    }
+    if (!scrollBox) return;
+    const recalc = () => {
+      const avail = Math.max(260, scrollBox.clientWidth - 36);
+      const z = Math.max(0.38, Math.min(1.05, avail / 794));
+      scrollBox.style.setProperty('--cert-zoom', z.toFixed(3));
+    };
+    recalc();
+    if (window.ResizeObserver) {
+      certPreviewObserver = new ResizeObserver(recalc);
+      certPreviewObserver.observe(scrollBox);
+    }
+  }
+
   function renderWorkspace(containerEl) {
     if (!containerEl) return;
     lastContainerEl = containerEl;
     ensureCriticalStylesLoaded();
     const sub = extState.subTab;
     const leftPct = hostCallbacks.getSplitLeftPct ? hostCallbacks.getSplitLeftPct() : 52;
+    const CERT = window.CertificateBuilder;
 
-    const previewTitle = sub === 'cccd'
-      ? 'Xem trước Biểu mẫu A4 CCCD (210 × 297 mm)'
-      : (sub === 'diploma' ? 'Xem trước Văn bằng / Chứng chỉ A4 ngang' : 'Xem trước khung Mã QR (PNG 1600px)');
+    const previewTitleMap = {
+      cccd: 'Xem trước Biểu mẫu A4 CCCD (210 × 297 mm)',
+      diploma: 'Xem trước Văn bằng / Chứng chỉ A4 ngang',
+      cert: 'Xem trước Chứng chỉ chiêu sinh A4 (210 × 297 mm)',
+      qr: 'Xem trước khung Mã QR (PNG 1600px)'
+    };
+    const previewTitle = previewTitleMap[sub] || previewTitleMap.cccd;
+
+    const leftBodyHtml = sub === 'cccd'
+      ? renderCccdLeftControls()
+      : (sub === 'diploma'
+        ? renderDiplomaLeftControls()
+        : (sub === 'cert' && CERT ? CERT.renderLeftControls() : renderQrLeftControls()));
+
+    const rightBodyHtml = sub === 'cccd'
+      ? renderCccdRightPreview()
+      : (sub === 'diploma'
+        ? renderDiplomaRightPreview()
+        : (sub === 'cert' && CERT ? CERT.renderRightPreview() : renderQrRightPreview()));
 
     containerEl.innerHTML = `
       <div class="tab-split-container" id="tabSplitContainer" style="--split-left-pct:${leftPct}%;">
@@ -2437,15 +2481,14 @@ window.ExtendedTools = (() => {
           <div class="glass-panel workspace-card ext-hero-card">
             <div class="card-header-bar">
               <h2 class="card-title ext-gradient-title">Chức năng mở rộng</h2>
-              <div class="seg-control" id="extSubTabSeg">
-                <button type="button" class="seg-btn ${sub === 'cccd' ? 'active' : ''}" data-extsub="cccd">${ICO.card} Tạo ảnh CCCD</button>
-                <button type="button" class="seg-btn ${sub === 'diploma' ? 'active' : ''}" data-extsub="diploma">${ICO.diploma} Tạo bằng cấp</button>
+              <div class="seg-control ext-subtab-seg" id="extSubTabSeg">
+                <button type="button" class="seg-btn ${sub === 'cccd' ? 'active' : ''}" data-extsub="cccd">${ICO.card} Ảnh CCCD</button>
+                <button type="button" class="seg-btn ${sub === 'diploma' ? 'active' : ''}" data-extsub="diploma">${ICO.diploma} Bằng cấp</button>
+                <button type="button" class="seg-btn ${sub === 'cert' ? 'active' : ''}" data-extsub="cert">${ICO.cert} Tạo chứng chỉ</button>
                 <button type="button" class="seg-btn ${sub === 'qr' ? 'active' : ''}" data-extsub="qr">${ICO.qr} Tạo mã QR</button>
               </div>
             </div>
-            <div id="extSubLeftBody">
-              ${sub === 'cccd' ? renderCccdLeftControls() : (sub === 'diploma' ? renderDiplomaLeftControls() : renderQrLeftControls())}
-            </div>
+            <div id="extSubLeftBody">${leftBodyHtml}</div>
           </div>
           ${sub === 'qr' ? `<section class="glass-panel history-panel" id="qrHistoryPanelSection">${renderQrHistorySectionHtml()}</section>` : ''}
         </div>
@@ -2461,9 +2504,7 @@ window.ExtendedTools = (() => {
               </button>
             </div>
           </div>
-          <div class="preview-scroll-box ext-right-preview-scroll">
-            ${sub === 'cccd' ? renderCccdRightPreview() : (sub === 'diploma' ? renderDiplomaRightPreview() : renderQrRightPreview())}
-          </div>
+          <div class="preview-scroll-box ext-right-preview-scroll" id="extRightPreviewScroll">${rightBodyHtml}</div>
         </div>
       </div>
     `;
@@ -2488,7 +2529,10 @@ window.ExtendedTools = (() => {
 
     if (sub === 'cccd') bindCccdEvents(containerEl);
     else if (sub === 'diploma') bindDiplomaEvents(containerEl);
-    else bindQrEvents(containerEl);
+    else if (sub === 'cert' && CERT) {
+      attachCertPreviewZoom(containerEl.querySelector('#extRightPreviewScroll'));
+      CERT.bindEvents(containerEl, () => renderWorkspace(containerEl));
+    } else bindQrEvents(containerEl);
   }
 
   // ==================== 12. EVENT BINDERS ====================
@@ -2959,12 +3003,31 @@ window.ExtendedTools = (() => {
 
   function init(callbacks = {}) {
     hostCallbacks = { ...hostCallbacks, ...callbacks };
+    if (window.CertificateBuilder && typeof window.CertificateBuilder.init === 'function') {
+      window.CertificateBuilder.init({
+        showToast: hostCallbacks.showToast,
+        openScaledA4Modal: hostCallbacks.openScaledA4Modal,
+        playUploadAnimation: hostCallbacks.playUploadAnimation,
+        getCertAssets: hostCallbacks.getCertAssets,
+        saveCertUnitAssets: hostCallbacks.saveCertUnitAssets
+      });
+    }
+  }
+
+  function refreshCertAssetsView() {
+    if (window.CertificateBuilder && typeof window.CertificateBuilder.onRemoteAssetsSynced === 'function') {
+      window.CertificateBuilder.onRemoteAssetsSynced();
+    }
+    if (extState.subTab === 'cert' && lastContainerEl) {
+      renderWorkspace(lastContainerEl);
+    }
   }
 
   return {
     init,
     renderWorkspace,
     refreshQrHistoryPanel,
+    refreshCertAssetsView,
     openZoomedA4Preview,
     getActiveSubTab: () => extState.subTab,
     generateQrMatrix
