@@ -42,7 +42,7 @@ export async function onRequestOptions() {
 export async function onRequestGet({ env }) {
   const configured = !!getTargetUrl(env);
   return new Response(
-    JSON.stringify({ ok: true, configured, version: '3.7.1' }),
+    JSON.stringify({ ok: true, configured, version: '3.8.0' }),
     {
       status: 200,
       headers: {
@@ -66,21 +66,35 @@ export async function onRequestPost({ request, env }) {
     );
   }
 
-  const rawBody = await request.text();
-  const upstream = await fetch(targetUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: rawBody,
-    redirect: 'follow'
-  });
+  try {
+    const rawBody = await request.text();
+    const upstream = await fetch(targetUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: rawBody,
+      redirect: 'follow'
+    });
 
-  const text = await upstream.text();
-  return new Response(text, {
-    status: upstream.status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      ...corsHeaders()
-    }
-  });
+    const text = await upstream.text();
+    return new Response(text, {
+      status: upstream.status,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        ...corsHeaders()
+      }
+    });
+  } catch (err) {
+    return new Response(
+      JSON.stringify({ ok: false, error: 'Lỗi kết nối tới Google Apps Script: ' + String(err && err.message ? err.message : err) }),
+      {
+        status: 502,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          ...corsHeaders()
+        }
+      }
+    );
+  }
 }
