@@ -1,5 +1,5 @@
 {
-  "version": "3.8.0",
+  "version": "3.8.1",
   "buildDate": "2026-12-29",
-  "notes": "V3.8.0: Bổ sung Tab 6 - Chức năng mở rộng với 3 công cụ đầu tiên: (1) Tạo ảnh CCCD 2 mặt trên 1 trang A4 khớp biểu mẫu (tự cắt sát viền, bỏ nền thừa, nắn phẳng không méo chữ, bo cong mềm 4 góc, chỉnh 4 góc có kính lúp, xuất PDF chất lượng gốc); (2) Tạo bằng cấp khổ A4 ngang khớp biểu mẫu (tự nhận diện 4 góc, nắn phẳng phối cảnh không méo hình/chữ, xuất PDF); (3) Tạo mã QR từ Link, Văn bản & Hình ảnh (100% không quảng cáo, khung tiêu đề sắc nét, tải PNG 1600px chất lượng gốc)."
+  "notes": "V3.8.1: Sửa triệt để lỗi hiển thị CCCD (gọn gàng đúng 2 mặt, giao diện chia 2 cột giống Tab Chi phí đi lớp, bấm vào biểu mẫu A4 để phóng to zoom tuỳ ý, tự bảo vệ CSS không bao giờ vỡ khung ảnh); nâng cấp thuật toán nhận diện bằng cấp chuẩn CamScanner (hàn liền nếp gấp giữa bằng 2 trang, không cắt nửa tờ A4, tự xoay đúng chiều kể cả ảnh chụp ngược 180°, kéo góc 60fps không lag, làm sáng rõ khử bóng); nâng cấp phông chữ tiếng Việt Be Vietnam Pro và hiệu ứng nền kính lỏng đẹp mắt."
 }
