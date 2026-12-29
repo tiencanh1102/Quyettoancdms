@@ -24,7 +24,7 @@ window.ExtendedTools = (() => {
     borderWidthMm: 0.35
   };
 
-  // ==================== CRISP INLINE SVG ICONS (KHÔNG DÙNG EMOJI MỚI DỄ LỖI Ô VUÔNG TRÊN WINDOWS) ====================
+  // ==================== CRISP INLINE SVG ICONS ====================
   const ICO = {
     card: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2.5"/><circle cx="8" cy="11.5" r="2"/><path d="M5.2 16c.6-1.3 1.7-2 2.8-2s2.2.7 2.8 2"/><line x1="14" y1="10" x2="19" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/></svg>',
     diploma: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c0 1.2 2.7 2.5 6 2.5s6-1.3 6-2.5v-5"/></svg>',
@@ -37,14 +37,15 @@ window.ExtendedTools = (() => {
     flip180: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 16-4-4 4-4"/><path d="M3 12h18"/><path d="m17 8 4 4-4 4"/></svg>',
     magic: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m15 4-1 4-4 1 4 1 1 4 1-4 4-1-4-1-1-4Z"/><path d="M5 14l-.5 2-2 .5 2 .5.5 2 .5-2 2-.5-2-.5-.5-2Z"/></svg>',
     pdf: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg>',
-    trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>'
+    trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
+    download: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
   };
 
   // ==================== MODULE STATE ====================
   const extState = {
     subTab: 'cccd', // 'cccd' | 'diploma' | 'qr'
     cccd: {
-      front: null, // { name, img, natW, natH, corners, previewUrl, autoOrientationNote }
+      front: null,
       back: null,
       cornerRadiusMm: CCCD_TPL.defaultRadiusMm,
       showBorder: true,
@@ -53,21 +54,17 @@ window.ExtendedTools = (() => {
       autoOrient: true
     },
     diploma: {
-      item: null, // { name, img, natW, natH, corners, previewUrl, previewW, previewH, autoOrientationNote }
-      fitMode: 'balanced', // 'balanced' | 'fill'
+      item: null,
+      fitMode: 'balanced',
       showBorder: true,
       sharpen: true,
-      magicEnhance: true, // CamScanner sáng rõ, khử bóng đèn mặc định bật cho bằng cấp
+      magicEnhance: true,
       autoOrient: true
     },
     qr: {
-      mode: 'link', // 'link' | 'text' | 'image'
+      mode: 'link', // 'link' | 'text'
       linkValue: '',
       textValue: '',
-      imageFile: null,
-      imageDirectUrl: '',
-      imageUseViewerPage: true,
-      imageUploading: false,
       title: '',
       subtitle: '',
       fgColor: '#0f172a',
@@ -76,7 +73,9 @@ window.ExtendedTools = (() => {
       customLogoUrl: '',
       cardPngUrl: '',
       encodedPayload: '',
-      qrVersion: 0
+      qrVersion: 0,
+      historySearch: '',
+      historyFilter: 'all' // 'all' | 'link' | 'text'
     }
   };
 
@@ -88,12 +87,18 @@ window.ExtendedTools = (() => {
     bindSplitResizer: () => {},
     getSplitLeftPct: () => 52,
     getCurrentUser: () => null,
-    getAdminLogo: () => './assets/icon.svg'
+    getAdminLogo: () => './assets/icon.svg',
+    playUploadAnimation: async () => {},
+    showConfirmDelete: (msg, onOk) => { if (typeof onOk === 'function') onOk(); },
+    getQrHistory: () => [],
+    saveQrHistoryItem: async () => null,
+    deleteQrHistoryItem: async () => {}
   };
+
+  let lastContainerEl = null;
 
   function U() { return window.AppUtils; }
 
-  // Tự bảo vệ CSS: nếu trình duyệt có giữ cache bản CSS cũ chưa kịp nạp lớp .ext-*, tự chèn fallback ngay lập tức!
   function ensureCriticalStylesLoaded() {
     if (document.getElementById('extToolsSelfStyle')) return;
     const probe = document.createElement('div');
@@ -211,17 +216,10 @@ window.ExtendedTools = (() => {
       const deg = ((degrees % 360) + 360) % 360;
       const w = img.naturalWidth || img.width;
       const h = img.naturalHeight || img.height;
-      if (deg === 0) {
-        return resolve({ img, natW: w, natH: h });
-      }
+      if (deg === 0) return resolve({ img, natW: w, natH: h });
       const c = document.createElement('canvas');
-      if (deg === 90 || deg === 270) {
-        c.width = h;
-        c.height = w;
-      } else {
-        c.width = w;
-        c.height = h;
-      }
+      if (deg === 90 || deg === 270) { c.width = h; c.height = w; }
+      else { c.width = w; c.height = h; }
       const ctx = c.getContext('2d');
       ctx.translate(c.width / 2, c.height / 2);
       ctx.rotate((deg * Math.PI) / 180);
@@ -233,13 +231,12 @@ window.ExtendedTools = (() => {
     });
   }
 
-  // ==================== 2. CAMSCANNER-GRADE DOCUMENT DETECTOR (XỬ LÝ BÓNG ĐÈN, NẾP GẤP GIỮA BẰNG, NỀN SÁNG/TỐI) ====================
+  // ==================== 2. MULTI-CANDIDATE + 4-LINE IRLS FITTING + ANTI-CUT-IN DETECTOR (V3.8.2) ====================
   function orderQuadCorners(pts) {
     const cx = pts.reduce((s, p) => s + p.x, 0) / 4;
     const cy = pts.reduce((s, p) => s + p.y, 0) / 4;
     const sorted = [...pts].sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
-    let tlIdx = 0;
-    let minSum = Infinity;
+    let tlIdx = 0, minSum = Infinity;
     sorted.forEach((p, idx) => {
       const s = p.x + p.y;
       if (s < minSum) { minSum = s; tlIdx = idx; }
@@ -299,11 +296,7 @@ window.ExtendedTools = (() => {
           const trial = [...idxs];
           trial[slot] = cand;
           const a = quadArea(trial.map((k) => hull[k]));
-          if (a > curA + 0.5) {
-            curA = a;
-            bestK = cand;
-            improved = true;
-          }
+          if (a > curA + 0.5) { curA = a; bestK = cand; improved = true; }
         }
         idxs[slot] = bestK;
       }
@@ -312,33 +305,125 @@ window.ExtendedTools = (() => {
     return orderQuadCorners(idxs.map((k) => hull[k]));
   }
 
-  // Phép toán hình thái học tách trục O(W*H) cực nhanh: Dilate (giãn) & Erode (co) để hàn liền nếp gấp giữa bằng đại học!
+  function intersectLines(l1, l2) {
+    const det = l1.a * l2.b - l2.a * l1.b;
+    if (Math.abs(det) < 1e-8) return null;
+    return {
+      x: (l1.b * l2.c - l2.b * l1.c) / det,
+      y: (l1.c * l2.a - l2.c * l1.a) / det
+    };
+  }
+
+  // Khớp đường thẳng mạnh mẽ bằng 3 vòng IRLS PCA (chống nhiễu bo góc & bóng đổ)
+  function fitRobustLine(pts) {
+    const n = pts.length;
+    if (n < 3) return null;
+    const weights = new Float64Array(n);
+    weights.fill(1);
+    let a = 0, b = 1, c = 0;
+    for (let iter = 0; iter < 3; iter++) {
+      let wsum = 0, mx = 0, my = 0;
+      for (let i = 0; i < n; i++) {
+        const wi = weights[i];
+        wsum += wi; mx += wi * pts[i].x; my += wi * pts[i].y;
+      }
+      if (wsum < 1e-6) return null;
+      mx /= wsum; my /= wsum;
+      let sxx = 0, syy = 0, sxy = 0;
+      for (let i = 0; i < n; i++) {
+        const wi = weights[i];
+        const dx = pts[i].x - mx, dy = pts[i].y - my;
+        sxx += wi * dx * dx; syy += wi * dy * dy; sxy += wi * dx * dy;
+      }
+      const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy) + Math.PI * 0.5;
+      a = Math.cos(theta);
+      b = Math.sin(theta);
+      c = -(a * mx + b * my);
+      for (let i = 0; i < n; i++) {
+        const dist = Math.abs(a * pts[i].x + b * pts[i].y + c);
+        weights[i] = 1 / (1 + (dist / 2.5) * (dist / 2.5));
+      }
+    }
+    return { a, b, c };
+  }
+
+  // Bỏ vùng 14% gần góc bo tròn -> khớp thẳng 4 cạnh -> giao 4 đường thẳng tìm chính xác 4 góc vuông ảo của CCCD!
+  function refineQuadBy4EdgeLines(quad, boundaryPts, w, h) {
+    const sidePts = [[], [], [], []];
+    const sides = [];
+    for (let i = 0; i < 4; i++) {
+      const p0 = quad[i], p1 = quad[(i + 1) % 4];
+      const vx = p1.x - p0.x, vy = p1.y - p0.y;
+      const L = Math.max(1, Math.hypot(vx, vy));
+      sides.push({ p0, vx, vy, L, L2: L * L });
+    }
+    const maxDist = Math.max(4, Math.min(w, h) * 0.036);
+    for (let bi = 0; bi < boundaryPts.length; bi++) {
+      const pt = boundaryPts[bi];
+      let bestS = -1, bestD = maxDist;
+      for (let si = 0; si < 4; si++) {
+        const s = sides[si];
+        const t = ((pt.x - s.p0.x) * s.vx + (pt.y - s.p0.y) * s.vy) / s.L2;
+        if (t < 0.14 || t > 0.86) continue; // Tránh góc bo tròn của thẻ CCCD kéo cạnh vào trong!
+        const projX = s.p0.x + t * s.vx;
+        const projY = s.p0.y + t * s.vy;
+        const d = Math.hypot(pt.x - projX, pt.y - projY);
+        if (d < bestD) { bestD = d; bestS = si; }
+      }
+      if (bestS >= 0) sidePts[bestS].push(pt);
+    }
+
+    const lines = [];
+    for (let si = 0; si < 4; si++) {
+      let ln = null;
+      if (sidePts[si].length >= 8) {
+        ln = fitRobustLine(sidePts[si]);
+      } else {
+        const s = sides[si];
+        const a = -s.vy / s.L, b = s.vx / s.L;
+        ln = { a, b, c: -(a * s.p0.x + b * s.p0.y) };
+      }
+      if (!ln) return quad;
+      lines.push(ln);
+    }
+
+    const refined = [];
+    for (let i = 0; i < 4; i++) {
+      const pt = intersectLines(lines[(i + 3) % 4], lines[i]);
+      if (!pt) return quad;
+      if (pt.x < -w * 0.05 || pt.x > w * 1.05 || pt.y < -h * 0.05 || pt.y > h * 1.05) return quad;
+      refined.push({
+        x: Math.max(0, Math.min(w - 1, pt.x)),
+        y: Math.max(0, Math.min(h - 1, pt.y))
+      });
+    }
+    return orderQuadCorners(refined);
+  }
+
   function morphDilate1D(src, w, h, radius) {
     const tmp = new Uint8Array(w * h);
     const dst = new Uint8Array(w * h);
-    // Horizontal pass
     for (let y = 0; y < h; y++) {
       const row = y * w;
       let count = 0;
-      for (let x = 0; x <= Math.min(w - 1, radius); x++) count += src[row + x];
+      const rEnd = Math.min(w - 1, radius);
+      for (let x = 0; x <= rEnd; x++) count += src[row + x];
       for (let x = 0; x < w; x++) {
         tmp[row + x] = count > 0 ? 1 : 0;
-        const removeX = x - radius;
-        const addX = x + radius + 1;
-        if (removeX >= 0) count -= src[row + removeX];
-        if (addX < w) count += src[row + addX];
+        const rx = x - radius, ax = x + radius + 1;
+        if (rx >= 0) count -= src[row + rx];
+        if (ax < w) count += src[row + ax];
       }
     }
-    // Vertical pass
     for (let x = 0; x < w; x++) {
       let count = 0;
-      for (let y = 0; y <= Math.min(h - 1, radius); y++) count += tmp[y * w + x];
+      const rEnd = Math.min(h - 1, radius);
+      for (let y = 0; y <= rEnd; y++) count += tmp[y * w + x];
       for (let y = 0; y < h; y++) {
         dst[y * w + x] = count > 0 ? 1 : 0;
-        const removeY = y - radius;
-        const addY = y + radius + 1;
-        if (removeY >= 0) count -= tmp[removeY * w + x];
-        if (addY < h) count += tmp[addY * w + x];
+        const ry = y - radius, ay = y + radius + 1;
+        if (ry >= 0) count -= tmp[ry * w + x];
+        if (ay < h) count += tmp[ay * w + x];
       }
     }
     return dst;
@@ -360,25 +445,88 @@ window.ExtendedTools = (() => {
     return morphDilate1D(morphErode1D(mask, w, h, radius), w, h, radius);
   }
 
-  function isQuadGeometryValid(quad, w, h) {
-    if (!quad || quad.length !== 4) return false;
-    const area = quadArea(quad);
-    const ratio = area / (w * h);
-    if (ratio < 0.14 || ratio > 0.995) return false;
-    // Kiểm tra 4 góc phải nằm trong khoảng [45°..135°] để loại bỏ tứ giác méo dị dạng
-    for (let i = 0; i < 4; i++) {
-      const prev = quad[(i + 3) % 4];
-      const cur = quad[i];
-      const next = quad[(i + 1) % 4];
-      const v1x = prev.x - cur.x, v1y = prev.y - cur.y;
-      const v2x = next.x - cur.x, v2y = next.y - cur.y;
-      const len1 = Math.hypot(v1x, v1y);
-      const len2 = Math.hypot(v2x, v2y);
-      if (len1 < Math.min(w, h) * 0.15 || len2 < Math.min(w, h) * 0.15) return false;
-      const cosA = (v1x * v2x + v1y * v2y) / (len1 * len2);
-      if (Math.abs(cosA) > 0.72) return false; // góc < ~44° hoặc > ~136°
+  function extractQuadFromFgMask(fgBin, w, h, isCard) {
+    const bgMark = new Uint8Array(w * h);
+    const q = new Int32Array(w * h);
+    let qh = 0, qt = 0;
+    const pushBg = (x, y) => {
+      const idx = y * w + x;
+      if (fgBin[idx] === 0 && bgMark[idx] === 0) { bgMark[idx] = 1; q[qt++] = idx; }
+    };
+    for (let x = 0; x < w; x++) { pushBg(x, 0); pushBg(x, h - 1); }
+    for (let y = 0; y < h; y++) { pushBg(0, y); pushBg(w - 1, y); }
+    while (qh < qt) {
+      const cur = q[qh++];
+      const cx = cur % w, cy = (cur - cx) / w;
+      if (cx > 0) pushBg(cx - 1, cy);
+      if (cx < w - 1) pushBg(cx + 1, cy);
+      if (cy > 0) pushBg(cx, cy - 1);
+      if (cy < h - 1) pushBg(cx, cy + 1);
     }
-    return true;
+
+    const solid = new Uint8Array(w * h);
+    let solidCnt = 0;
+    for (let i = 0; i < w * h; i++) {
+      if (bgMark[i] === 0) { solid[i] = 1; solidCnt++; }
+    }
+    if (solidCnt / (w * h) > 0.965) {
+      return [{ x: 0, y: 0 }, { x: w - 1, y: 0 }, { x: w - 1, y: h - 1 }, { x: 0, y: h - 1 }];
+    }
+
+    const compId = new Int32Array(w * h);
+    const compAreas = [0];
+    let curComp = 0;
+    const bfsQ = new Int32Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      if (!solid[i] || compId[i]) continue;
+      curComp++;
+      let cnt = 0, bh = 0, bt = 0;
+      compId[i] = curComp;
+      bfsQ[bt++] = i;
+      while (bh < bt) {
+        const p = bfsQ[bh++];
+        cnt++;
+        const px = p % w, py = (p - px) / w;
+        if (px > 0 && solid[p - 1] && !compId[p - 1]) { compId[p - 1] = curComp; bfsQ[bt++] = p - 1; }
+        if (px < w - 1 && solid[p + 1] && !compId[p + 1]) { compId[p + 1] = curComp; bfsQ[bt++] = p + 1; }
+        if (py > 0 && solid[p - w] && !compId[p - w]) { compId[p - w] = curComp; bfsQ[bt++] = p - w; }
+        if (py < h - 1 && solid[p + w] && !compId[p + w]) { compId[p + w] = curComp; bfsQ[bt++] = p + w; }
+      }
+      compAreas.push(cnt);
+    }
+    if (curComp === 0) return null;
+
+    let maxArea = 0, maxComp = 1;
+    for (let k = 1; k <= curComp; k++) {
+      if (compAreas[k] > maxArea) { maxArea = compAreas[k]; maxComp = k; }
+    }
+    if (maxArea < w * h * 0.18) return null;
+
+    const keepSet = new Set([maxComp]);
+    if (!isCard) {
+      for (let k = 1; k <= curComp; k++) {
+        if (k !== maxComp && compAreas[k] >= maxArea * 0.22 && compAreas[k] >= w * h * 0.05) {
+          keepSet.add(k);
+        }
+      }
+    }
+
+    const boundary = [];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (!keepSet.has(compId[i])) continue;
+        const isEdge = x === 0 || y === 0 || x === w - 1 || y === h - 1
+          || !keepSet.has(compId[i - 1]) || !keepSet.has(compId[i + 1])
+          || !keepSet.has(compId[i - w]) || !keepSet.has(compId[i + w]);
+        if (isEdge) boundary.push({ x, y });
+      }
+    }
+    if (boundary.length < 20) return null;
+    const hull = computeConvexHull(boundary);
+    const roughQuad = findBestQuadFromHull(hull);
+    if (!roughQuad) return null;
+    return refineQuadBy4EdgeLines(roughQuad, boundary, w, h);
   }
 
   function detectDocumentCorners(img, isCard = true) {
@@ -396,7 +544,7 @@ window.ExtendedTools = (() => {
     ctx.drawImage(img, 0, 0, w, h);
     const raw = ctx.getImageData(0, 0, w, h).data;
 
-    // 1. Làm mượt nhẹ 3x3 để khử nhiễu hạt bàn gỗ/giấy
+    // 1. Làm mượt nhẹ 3x3 khử nhiễu hạt
     const rgb = new Float32Array(w * h * 3);
     const gray = new Float32Array(w * h);
     for (let y = 0; y < h; y++) {
@@ -417,7 +565,7 @@ window.ExtendedTools = (() => {
       }
     }
 
-    // 2. Tính độ lớn biên Sobel
+    // 2. Độ lớn biên Sobel
     const grad = new Float32Array(w * h);
     for (let y = 1; y < h - 1; y++) {
       const row = y * w;
@@ -429,9 +577,8 @@ window.ExtendedTools = (() => {
       }
     }
 
-    // 3. Lấy mẫu trung vị riêng từng cạnh (Trên, Dưới, Trái, Phải) -> nội suy nền mượt chống bóng đổ 1 bên!
-    const pad = Math.max(3, Math.round(Math.min(w, h) * 0.03));
-    const sampleRegionMedian = (x0, y0, x1, y1) => {
+    const cp = Math.max(4, Math.round(Math.min(w, h) * 0.04));
+    const samplePatchStats = (x0, y0, x1, y1) => {
       const rs = [], gs = [], bs = [];
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
@@ -439,20 +586,87 @@ window.ExtendedTools = (() => {
           rs.push(rgb[i]); gs.push(rgb[i + 1]); bs.push(rgb[i + 2]);
         }
       }
-      const med = (a) => { a.sort((p, q) => p - q); return a[Math.floor(a.length / 2)] || 245; };
-      return [med(rs), med(gs), med(bs)];
+      const stat = (arr) => {
+        arr.sort((a, b) => a - b);
+        const med = arr[Math.floor(arr.length / 2)] || 245;
+        let mean = 0;
+        for (let i = 0; i < arr.length; i++) mean += arr[i];
+        mean /= Math.max(1, arr.length);
+        let v = 0;
+        for (let i = 0; i < arr.length; i++) v += (arr[i] - mean) * (arr[i] - mean);
+        return { med, std: Math.sqrt(v / Math.max(1, arr.length)) };
+      };
+      const sr = stat(rs), sg = stat(gs), sb = stat(bs);
+      return { med: [sr.med, sg.med, sb.med], std: (sr.std + sg.std + sb.std) / 3 };
     };
-    const topM = sampleRegionMedian(0, 0, w, pad);
-    const botM = sampleRegionMedian(0, h - pad, w, h);
-    const leftM = sampleRegionMedian(0, 0, pad, h);
-    const rightM = sampleRegionMedian(w - pad, 0, w, h);
 
-    const colorDiff = new Float32Array(w * h);
-    const borderDiffs = [];
-    const borderGrads = [];
-    const wDen = Math.max(1, w - 1);
-    const hDen = Math.max(1, h - 1);
+    const cornerStats = [
+      samplePatchStats(0, 0, cp, cp),
+      samplePatchStats(w - cp, 0, w, cp),
+      samplePatchStats(w - cp, h - cp, w, h),
+      samplePatchStats(0, h - cp, cp, h)
+    ];
 
+    // Mật độ biên trên 4 dải biên ngoài cùng (phát hiện ảnh đã cắt sát sẵn!)
+    let borderHighEdge = 0, borderTotal = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (x < cp || x >= w - cp || y < cp || y >= h - cp) {
+          borderTotal++;
+          if (grad[y * w + x] > 45) borderHighEdge++;
+        }
+      }
+    }
+    const borderEdgeRatio = borderHighEdge / Math.max(1, borderTotal);
+
+    const candidates = [];
+
+    // === ỨNG VIÊN A: Flood-fill bảo thủ từ 4 góc ảnh (dừng CỨNG tại mọi biên > 26 -> không bao giờ tràn vào cắt mất chữ CCCD!) ===
+    const bgFlood = new Uint8Array(w * h);
+    const seedPts = [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]];
+    const bfsQueue = new Int32Array(w * h);
+    for (let ci = 0; ci < 4; ci++) {
+      if (cornerStats[ci].std > 28) continue;
+      const ref = cornerStats[ci].med;
+      const cTol = Math.max(16, Math.min(42, cornerStats[ci].std * 2.2 + 12));
+      const gStop = 26;
+      const visited = new Uint8Array(w * h);
+      const sx = seedPts[ci][0], sy = seedPts[ci][1];
+      const sIdx = sy * w + sx;
+      visited[sIdx] = 1;
+      let qh = 0, qt = 0;
+      bfsQueue[qt++] = sIdx;
+      while (qh < qt) {
+        const cur = bfsQueue[qh++];
+        bgFlood[cur] = 1;
+        const cx = cur % w, cy = (cur - cx) / w;
+        const tryNb = (nx, ny) => {
+          const ni = ny * w + nx;
+          if (visited[ni] || grad[ni] > gStop) return;
+          const d = Math.hypot(rgb[ni * 3] - ref[0], rgb[ni * 3 + 1] - ref[1], rgb[ni * 3 + 2] - ref[2]);
+          if (d <= cTol) { visited[ni] = 1; bfsQueue[qt++] = ni; }
+        };
+        if (cx > 0) tryNb(cx - 1, cy);
+        if (cx < w - 1) tryNb(cx + 1, cy);
+        if (cy > 0) tryNb(cx, cy - 1);
+        if (cy < h - 1) tryNb(cx, cy + 1);
+      }
+    }
+    let fgA = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) fgA[i] = bgFlood[i] ? 0 : 1;
+    fgA = morphClose(fgA, w, h, 4);
+    const qa = extractQuadFromFgMask(fgA, w, h, isCard);
+    if (qa) candidates.push({ q: qa, name: 'corner_flood' });
+
+    // === ỨNG VIÊN B: Nội suy nền 4 cạnh chống bóng đổ + đóng hình thái học (rất mạnh với bằng đại học 2 trang & bàn gỗ) ===
+    const pad = Math.max(3, Math.round(Math.min(w, h) * 0.025));
+    const topM = samplePatchStats(0, 0, w, pad).med;
+    const botM = samplePatchStats(0, h - pad, w, h).med;
+    const leftM = samplePatchStats(0, 0, pad, h).med;
+    const rightM = samplePatchStats(w - pad, 0, w, h).med;
+    const cdiff = new Float32Array(w * h);
+    const bDiffs = [], bGrads = [];
+    const wDen = Math.max(1, w - 1), hDen = Math.max(1, h - 1);
     for (let y = 0; y < h; y++) {
       const v = y / hDen;
       const bvr = topM[0] * (1 - v) + botM[0] * v;
@@ -465,154 +679,135 @@ window.ExtendedTools = (() => {
         const bb = 0.5 * (leftM[2] * (1 - u) + rightM[2] * u + bvb);
         const i = y * w + x;
         const d = Math.hypot(rgb[i * 3] - br, rgb[i * 3 + 1] - bg, rgb[i * 3 + 2] - bb);
-        colorDiff[i] = d;
+        cdiff[i] = d;
         if (x < pad || x >= w - pad || y < pad || y >= h - pad) {
-          borderDiffs.push(d);
-          borderGrads.push(grad[i]);
+          bDiffs.push(d);
+          bGrads.push(grad[i]);
         }
       }
     }
+    bDiffs.sort((a, b) => a - b);
+    bGrads.sort((a, b) => a - b);
+    const bp85 = bDiffs[Math.floor(bDiffs.length * 0.85)] || 18;
+    const ep85 = bGrads[Math.floor(bGrads.length * 0.85)] || 22;
+    const thrC = Math.max(16, Math.min(52, bp85 * 1.4 + 10));
+    const thrE = Math.max(30, Math.min(95, ep85 * 1.7 + 20));
+    let fgB = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) fgB[i] = (cdiff[i] > thrC || grad[i] > thrE) ? 1 : 0;
+    fgB = morphClose(fgB, w, h, isCard ? 6 : 8);
+    fgB = morphOpen(fgB, w, h, 2);
+    const qb = extractQuadFromFgMask(fgB, w, h, isCard);
+    if (qb) candidates.push({ q: qb, name: 'edge_interp' });
 
-    borderDiffs.sort((a, b) => a - b);
-    borderGrads.sort((a, b) => a - b);
-    const bgP85 = borderDiffs[Math.floor(borderDiffs.length * 0.85)] || 18;
-    const edgeP85 = borderGrads[Math.floor(borderGrads.length * 0.85)] || 22;
+    // === ỨNG VIÊN C: Bao lồi thuần biên mạnh (bắt chuẩn CCCD chụp trên nền giấy trắng tinh hoặc bàn tối có bóng!) ===
+    const sampledGrads = [];
+    for (let i = 0; i < grad.length; i += 4) sampledGrads.push(grad[i]);
+    sampledGrads.sort((a, b) => a - b);
+    const gThr = Math.max(24, sampledGrads[Math.floor(sampledGrads.length * 0.86)] || 36);
+    let fgC = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) fgC[i] = grad[i] > gThr ? 1 : 0;
+    fgC = morphClose(fgC, w, h, 7);
+    const qc = extractQuadFromFgMask(fgC, w, h, isCard);
+    if (qc) candidates.push({ q: qc, name: 'grad_envelope' });
 
-    const thrCol = Math.max(18, Math.min(58, bgP85 * 1.45 + 11));
-    const thrEdge = Math.max(36, Math.min(108, edgeP85 * 1.8 + 24));
+    // === ỨNG VIÊN D: Toàn khung ảnh (bảo vệ ảnh đã cắt sát sẵn không bị cắt lẹm!) ===
+    const fullQ = [{ x: 0, y: 0 }, { x: w - 1, y: 0 }, { x: w - 1, y: h - 1 }, { x: 0, y: h - 1 }];
+    candidates.push({ q: fullQ, name: 'full_frame' });
 
-    let fg = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) {
-      fg[i] = (colorDiff[i] > thrCol || grad[i] > thrEdge) ? 1 : 0;
-    }
-
-    // 4. Morphological Close (hàn liền nếp gấp giữa bằng đại học, vùng chữ, bóng nhẹ!) + Open (lọc hạt nhiễu nhỏ)
-    const closeRadius = isCard ? 6 : 8;
-    fg = morphClose(fg, w, h, closeRadius);
-    fg = morphOpen(fg, w, h, 3);
-
-    // 5. Flood-fill từ toàn bộ 4 viền ngoài để đánh dấu nền ngoài (2) -> lấp đầy mọi khoảng trắng bên trong tài liệu!
-    const bgMark = new Uint8Array(w * h);
-    const q = new Int32Array(w * h);
-    let qh = 0, qt = 0;
-    const pushIfBg = (x, y) => {
-      const idx = y * w + x;
-      if (fg[idx] === 0 && bgMark[idx] === 0) {
-        bgMark[idx] = 1;
-        q[qt++] = idx;
+    // === CHẤM ĐIỂM ĐA TIÊU CHÍ + BẢO VỆ ANTI-CUT-IN (TUYỆT ĐỐI KHÔNG CẮT VÀO CHỮ/ẢNH BÊN TRONG THẺ) ===
+    const detailPts = [];
+    for (let y = 2; y < h - 2; y += 2) {
+      const row = y * w;
+      for (let x = 2; x < w - 2; x += 2) {
+        if (grad[row + x] > 65) detailPts.push({ x, y });
       }
+    }
+    const totalDetail = Math.max(1, detailPts.length);
+    const targetAR = isCard ? 1.586 : 1.531;
+
+    const pointInConvexQuad = (px, py, q) => {
+      let sign = 0;
+      for (let i = 0; i < 4; i++) {
+        const a = q[i], b = q[(i + 1) % 4];
+        const cr = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+        if (Math.abs(cr) < 1e-6) continue;
+        const s = cr > 0 ? 1 : -1;
+        if (sign === 0) sign = s;
+        else if (sign !== s) return false;
+      }
+      return true;
     };
-    for (let x = 0; x < w; x++) { pushIfBg(x, 0); pushIfBg(x, h - 1); }
-    for (let y = 0; y < h; y++) { pushIfBg(0, y); pushIfBg(w - 1, y); }
-    while (qh < qt) {
-      const cur = q[qh++];
-      const cx = cur % w;
-      const cy = (cur - cx) / w;
-      if (cx > 0) pushIfBg(cx - 1, cy);
-      if (cx < w - 1) pushIfBg(cx + 1, cy);
-      if (cy > 0) pushIfBg(cx, cy - 1);
-      if (cy < h - 1) pushIfBg(cx, cy + 1);
-    }
 
-    // solidFg = 1 nếu không phải nền ngoài
-    const solidFg = new Uint8Array(w * h);
-    let solidCount = 0;
-    for (let i = 0; i < w * h; i++) {
-      if (bgMark[i] === 0) { solidFg[i] = 1; solidCount++; }
-    }
+    const scoreCandidate = (q, name) => {
+      const area = quadArea(q);
+      const areaRatio = area / (w * h);
+      if (areaRatio < 0.22) return -1e6;
 
-    // Nếu gần như toàn bộ ảnh (>95%) là tài liệu đã cắt sẵn sạch -> lấy trọn toàn ảnh!
-    if (solidCount / (w * h) > 0.955) {
-      return [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
-    }
-
-    // 6. Gom các vùng tiền cảnh có ý nghĩa (không chỉ lấy 1 nửa nếu còn vùng lớn thứ 2 gần nhau!)
-    const compId = new Int32Array(w * h);
-    const compAreas = [0];
-    let curComp = 0;
-    const bfsQ = new Int32Array(w * h);
-
-    for (let i = 0; i < w * h; i++) {
-      if (!solidFg[i] || compId[i]) continue;
-      curComp++;
-      let cnt = 0, bh = 0, bt = 0;
-      compId[i] = curComp;
-      bfsQ[bt++] = i;
-      while (bh < bt) {
-        const p = bfsQ[bh++];
-        cnt++;
-        const px = p % w, py = (p - px) / w;
-        if (px > 0 && solidFg[p - 1] && !compId[p - 1]) { compId[p - 1] = curComp; bfsQ[bt++] = p - 1; }
-        if (px < w - 1 && solidFg[p + 1] && !compId[p + 1]) { compId[p + 1] = curComp; bfsQ[bt++] = p + 1; }
-        if (py > 0 && solidFg[p - w] && !compId[p - w]) { compId[p - w] = curComp; bfsQ[bt++] = p - w; }
-        if (py < h - 1 && solidFg[p + w] && !compId[p + w]) { compId[p + w] = curComp; bfsQ[bt++] = p + w; }
+      for (let i = 0; i < 4; i++) {
+        const prev = q[(i + 3) % 4], cur = q[i], next = q[(i + 1) % 4];
+        const v1x = prev.x - cur.x, v1y = prev.y - cur.y;
+        const v2x = next.x - cur.x, v2y = next.y - cur.y;
+        const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+        if (l1 < Math.min(w, h) * 0.2 || l2 < Math.min(w, h) * 0.2) return -1e6;
+        if (Math.abs((v1x * v2x + v1y * v2y) / (l1 * l2)) > 0.65) return -1e6;
       }
-      compAreas.push(cnt);
-    }
 
-    if (curComp > 0) {
-      let maxArea = 0;
-      let maxComp = 1;
-      for (let k = 1; k <= curComp; k++) {
-        if (compAreas[k] > maxArea) { maxArea = compAreas[k]; maxComp = k; }
+      const wAvg = 0.5 * (Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y) + Math.hypot(q[2].x - q[3].x, q[2].y - q[3].y));
+      const hAvg = 0.5 * (Math.hypot(q[3].x - q[0].x, q[3].y - q[0].y) + Math.hypot(q[2].x - q[1].x, q[2].y - q[1].y));
+      const ar = Math.max(wAvg, hAvg) / Math.max(1, Math.min(wAvg, hAvg));
+      const arErr = Math.abs(ar - targetAR) / targetAR;
+      if (isCard && (ar < 1.28 || ar > 1.92)) return -1e5;
+
+      // Đếm tỷ lệ chữ/chi tiết nằm TRONG khung (chặn cắt vào nội dung thẻ!)
+      let insideCnt = 0;
+      for (let i = 0; i < detailPts.length; i++) {
+        if (pointInConvexQuad(detailPts[i].x, detailPts[i].y, q)) insideCnt++;
       }
-      // Gộp thêm mọi vùng lớn đáng kể (>= 22% vùng lớn nhất) để tránh cắt mất 1 trang của bằng đại học 2 trang!
-      const keepSet = new Set([maxComp]);
-      for (let k = 1; k <= curComp; k++) {
-        if (k !== maxComp && compAreas[k] >= maxArea * 0.22 && compAreas[k] >= w * h * 0.05) {
-          keepSet.add(k);
+      const insideDetail = insideCnt / totalDetail;
+      const cutInPenalty = Math.max(0, 0.90 - insideDetail) * 18.0;
+
+      // Mức độ trùng khớp với viền cạnh thật trên 4 cạnh
+      let edgeScore = 0;
+      if (name !== 'full_frame') {
+        let hits = 0, samples = 0;
+        for (let i = 0; i < 4; i++) {
+          const p0 = q[i], p1 = q[(i + 1) % 4];
+          for (let s = 0; s < 28; s++) {
+            const t = 0.12 + (s / 27) * 0.76;
+            const px = Math.round(p0.x + t * (p1.x - p0.x));
+            const py = Math.round(p0.y + t * (p1.y - p0.y));
+            let gmax = 0;
+            const x0 = Math.max(0, px - 2), x1 = Math.min(w - 1, px + 2);
+            const y0 = Math.max(0, py - 2), y1 = Math.min(h - 1, py + 2);
+            for (let yy = y0; yy <= y1; yy++) {
+              const row = yy * w;
+              for (let xx = x0; xx <= x1; xx++) {
+                if (grad[row + xx] > gmax) gmax = grad[row + xx];
+              }
+            }
+            hits += Math.min(1, gmax / 65);
+            samples++;
+          }
         }
+        edgeScore = hits / Math.max(1, samples);
+      } else {
+        edgeScore = borderEdgeRatio > 0.04 ? 0.42 : 0.15;
       }
 
-      const boundary = [];
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const i = y * w + x;
-          if (!keepSet.has(compId[i])) continue;
-          const isEdge = x === 0 || y === 0 || x === w - 1 || y === h - 1
-            || !keepSet.has(compId[i - 1]) || !keepSet.has(compId[i + 1])
-            || !keepSet.has(compId[i - w]) || !keepSet.has(compId[i + w]);
-          if (isEdge) boundary.push({ x, y });
-        }
-      }
+      return edgeScore * 4.5 + insideDetail * 4.0 - arErr * 4.5 - cutInPenalty + (name === 'corner_flood' ? 0.35 : 0);
+    };
 
-      const hull = computeConvexHull(boundary);
-      const quad = findBestQuadFromHull(hull);
-      if (isQuadGeometryValid(quad, w, h)) {
-        const cx = quad.reduce((s, p) => s + p.x, 0) / 4;
-        const cy = quad.reduce((s, p) => s + p.y, 0) / 4;
-        const inset = isCard ? 0.994 : 0.997;
-        return quad.map((p) => ({
-          x: Math.max(0, Math.min(1, (cx + (p.x - cx) * inset) / w)),
-          y: Math.max(0, Math.min(1, (cy + (p.y - cy) * inset) / h))
-        }));
-      }
-    }
+    let bestQ = fullQ, bestScore = -1e9;
+    candidates.forEach((cand) => {
+      const sc = scoreCandidate(cand.q, cand.name);
+      if (sc > bestScore) { bestScore = sc; bestQ = cand.q; }
+    });
 
-    // 7. Fallback cho ảnh scan A4 nền trắng sạch: cắt bỏ viền trắng thừa 4 cạnh
-    let minX = w, minY = h, maxX = 0, maxY = 0, found = false;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const i = (y * w + x) * 4;
-        if (raw[i] < 240 || raw[i + 1] < 240 || raw[i + 2] < 240) {
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-          found = true;
-        }
-      }
-    }
-    if (found && (maxX - minX) > w * 0.28 && (maxY - minY) > h * 0.28) {
-      return [
-        { x: Math.max(0, (minX - 1) / w), y: Math.max(0, (minY - 1) / h) },
-        { x: Math.min(1, (maxX + 2) / w), y: Math.max(0, (minY - 1) / h) },
-        { x: Math.min(1, (maxX + 2) / w), y: Math.min(1, (maxY + 2) / h) },
-        { x: Math.max(0, (minX - 1) / w), y: Math.min(1, (maxY + 2) / h) }
-      ];
-    }
-
-    return [{ x: 0.02, y: 0.02 }, { x: 0.98, y: 0.02 }, { x: 0.98, y: 0.98 }, { x: 0.02, y: 0.98 }];
+    // KHÔNG co vào trong đối với CCCD để không bao giờ cắt phạm chữ sát mép!
+    return bestQ.map((p) => ({
+      x: Math.max(0, Math.min(1, p.x / (w - 1))),
+      y: Math.max(0, Math.min(1, p.y / (h - 1)))
+    }));
   }
 
   // ==================== 3. TỰ NHẬN DIỆN CHIỀU ẢNH (0°, 90°, 180° NGƯỢC, 270°) ====================
@@ -638,10 +833,7 @@ window.ExtendedTools = (() => {
       let sum = 0, cnt = 0;
       for (let y = sy0; y < sy1; y++) {
         const row = y * w;
-        for (let x = sx0; x < sx1; x++) {
-          sum += mask[row + x];
-          cnt++;
-        }
+        for (let x = sx0; x < sx1; x++) { sum += mask[row + x]; cnt++; }
       }
       return cnt ? (sum / cnt) : 0;
     };
@@ -666,7 +858,6 @@ window.ExtendedTools = (() => {
       return s180 > s0 * 1.25 && s180 > 0.03;
     }
 
-    // Văn bằng / Bằng đại học / Chứng chỉ: Con dấu đỏ nằm góc dưới-phải + tiêu đề đỏ/đậm ở nửa trên
     const stampBR = regionMean(red, 0.54, 0.58, 0.95, 0.94);
     const stampTL = regionMean(red, 0.05, 0.06, 0.46, 0.42);
     const titleTop = regionMean(red, 0.16, 0.08, 0.90, 0.42);
@@ -680,31 +871,22 @@ window.ExtendedTools = (() => {
   }
 
   async function autoOrientImageAndCorners(img, natW, natH, isCard, kind) {
-    let curImg = img;
-    let curW = natW;
-    let curH = natH;
-    let notes = [];
+    let curImg = img, curW = natW, curH = natH;
+    const notes = [];
 
-    // Bước 1: Kiểm tra phát hiện sơ bộ — nếu bản thân tờ giấy/thẻ đang nằm dọc thì xoay ngang 90°
     let corners = detectDocumentCorners(curImg, isCard);
     const est = estimateNaturalQuadSize(curW, curH, corners);
     if (est.avgH > est.avgW * 1.08) {
       const rot90 = await rotateImageDegrees(curImg, 90);
-      curImg = rot90.img;
-      curW = rot90.natW;
-      curH = rot90.natH;
+      curImg = rot90.img; curW = rot90.natW; curH = rot90.natH;
       corners = detectDocumentCorners(curImg, isCard);
       notes.push('Đã tự xoay ngang 90°');
     }
 
-    // Bước 2: Chạy thử nắn phẳng nhỏ (320×208) kiểm tra ảnh có bị chụp ngược 180° không!
     const probeCanvas = dewarpPerspectiveToCanvas(curImg, corners, 320, 208, { sharpen: false, magicEnhance: false });
     if (detectUpsideDownOnDewarpedCanvas(probeCanvas, kind)) {
       const rot180 = await rotateImageDegrees(curImg, 180);
-      curImg = rot180.img;
-      curW = rot180.natW;
-      curH = rot180.natH;
-      // Lật đối xứng 4 góc (1 - x, 1 - y) và sắp lại đúng thứ tự TL, TR, BR, BL
+      curImg = rot180.img; curW = rot180.natW; curH = rot180.natH;
       corners = orderQuadCorners(corners.map((p) => ({ x: 1 - p.x, y: 1 - p.y })));
       notes.push('Đã tự lật thẳng ảnh ngược 180°');
     }
@@ -714,14 +896,8 @@ window.ExtendedTools = (() => {
 
   // ==================== 4. HOMOGRAPHY DEWARP + CAMSCANNER MAGIC ENHANCE ====================
   function solveInverseHomography(dstW, dstH, srcPts) {
-    const dstPts = [
-      { x: 0, y: 0 },
-      { x: dstW, y: 0 },
-      { x: dstW, y: dstH },
-      { x: 0, y: dstH }
-    ];
-    const A = [];
-    const B = [];
+    const dstPts = [{ x: 0, y: 0 }, { x: dstW, y: 0 }, { x: dstW, y: dstH }, { x: 0, y: dstH }];
+    const A = [], B = [];
     for (let i = 0; i < 4; i++) {
       const u = dstPts[i].x, v = dstPts[i].y;
       const x = srcPts[i].x, y = srcPts[i].y;
@@ -777,23 +953,19 @@ window.ExtendedTools = (() => {
     }
   }
 
-  // CamScanner "Magic Color" — khử bóng đổ 1 bên / ánh đèn vàng, làm sạch nền giấy nhưng giữ nguyên độ tươi con dấu đỏ & chữ đen
   function applyCamScannerMagicEnhance(canvas) {
     const w = canvas.width, h = canvas.height;
     const ctx = canvas.getContext('2d');
     const imgData = ctx.getImageData(0, 0, w, h);
     const d = imgData.data;
 
-    // Ước lượng bản đồ ánh sáng cục bộ (low-res blur map 48x32 -> upsample mượt)
     const lw = 48, lh = Math.max(24, Math.round(48 * (h / Math.max(1, w))));
     const lowC = document.createElement('canvas');
     lowC.width = lw;
     lowC.height = lh;
-    const lCtx = lowC.getContext('2d');
-    lCtx.drawImage(canvas, 0, 0, lw, lh);
-    const ld = lCtx.getImageData(0, 0, lw, lh).data;
+    lowC.getContext('2d').drawImage(canvas, 0, 0, lw, lh);
+    const ld = lowC.getContext('2d').getImageData(0, 0, lw, lh).data;
 
-    // Lọc cực đại 3x3 trên bản đồ nhỏ để ước lượng nền giấy trắng tại từng vùng (bỏ qua chữ đen/dấu đỏ)
     const bgLum = new Float32Array(lw * lh);
     for (let y = 0; y < lh; y++) {
       for (let x = 0; x < lw; x++) {
@@ -811,7 +983,6 @@ window.ExtendedTools = (() => {
       }
     }
 
-    // Chuẩn hoá sáng dịu (trộn 65% bản khử bóng + 35% gốc để không mất hoa văn nền bằng đại học!)
     const sxRatio = (lw - 1) / Math.max(1, w - 1);
     const syRatio = (lh - 1) / Math.max(1, h - 1);
     for (let y = 0; y < h; y++) {
@@ -834,7 +1005,6 @@ window.ExtendedTools = (() => {
         const idx = (rowOff + x) * 4;
         for (let c = 0; c < 3; c++) {
           let v = d[idx + c] * effGain;
-          // Tăng nhẹ tương phản chữ đậm
           v = (v - 128) * 1.07 + 128;
           d[idx + c] = v < 0 ? 0 : (v > 255 ? 255 : (v + 0.5) | 0);
         }
@@ -872,7 +1042,6 @@ window.ExtendedTools = (() => {
     const natW = img.naturalWidth || img.width;
     const natH = img.naturalHeight || img.height;
 
-    // Giảm ảnh nguồn trung gian khi dựng bản xem trước (nhanh gấp 6 lần mà vẫn nét căng!)
     const maxSrcDim = options.forPreview ? Math.max(targetW * 1.4, targetH * 1.4, 1200) : Math.max(natW, natH);
     const srcScale = Math.min(1, maxSrcDim / Math.max(natW, natH));
     const sw = Math.max(32, Math.round(natW * srcScale));
@@ -881,9 +1050,8 @@ window.ExtendedTools = (() => {
     const srcCanvas = document.createElement('canvas');
     srcCanvas.width = sw;
     srcCanvas.height = sh;
-    const sCtx = srcCanvas.getContext('2d');
-    sCtx.drawImage(img, 0, 0, sw, sh);
-    const srcData = sCtx.getImageData(0, 0, sw, sh).data;
+    srcCanvas.getContext('2d').drawImage(img, 0, 0, sw, sh);
+    const srcData = srcCanvas.getContext('2d').getImageData(0, 0, sw, sh).data;
 
     const srcPts = normCorners.map((p) => ({ x: p.x * (sw - 1), y: p.y * (sh - 1) }));
     const H = solveInverseHomography(targetW - 1, targetH - 1, srcPts);
@@ -900,8 +1068,7 @@ window.ExtendedTools = (() => {
     const outImgData = dCtx.createImageData(targetW, targetH);
     const dst = outImgData.data;
     const [h0, h1, h2, h3, h4, h5, h6, h7] = H;
-    const maxX = sw - 1;
-    const maxY = sh - 1;
+    const maxX = sw - 1, maxY = sh - 1;
 
     for (let v = 0; v < targetH; v++) {
       const rowOff = v * targetW;
@@ -918,21 +1085,14 @@ window.ExtendedTools = (() => {
           dst[outIdx] = 255; dst[outIdx + 1] = 255; dst[outIdx + 2] = 255; dst[outIdx + 3] = 255;
           continue;
         }
-        const x0 = sx | 0;
-        const y0 = sy | 0;
+        const x0 = sx | 0, y0 = sy | 0;
         const x1 = x0 < maxX ? x0 + 1 : maxX;
         const y1 = y0 < maxY ? y0 + 1 : maxY;
-        const fx = sx - x0;
-        const fy = sy - y0;
-        const w00 = (1 - fx) * (1 - fy);
-        const w10 = fx * (1 - fy);
-        const w01 = (1 - fx) * fy;
-        const w11 = fx * fy;
+        const fx = sx - x0, fy = sy - y0;
+        const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
 
-        const i00 = (y0 * sw + x0) * 4;
-        const i10 = (y0 * sw + x1) * 4;
-        const i01 = (y1 * sw + x0) * 4;
-        const i11 = (y1 * sw + x1) * 4;
+        const i00 = (y0 * sw + x0) * 4, i10 = (y0 * sw + x1) * 4;
+        const i01 = (y1 * sw + x0) * 4, i11 = (y1 * sw + x1) * 4;
 
         dst[outIdx] = (srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11 + 0.5) | 0;
         dst[outIdx + 1] = (srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11 + 0.5) | 0;
@@ -1231,7 +1391,7 @@ window.ExtendedTools = (() => {
     return { modules, size, version, ecl };
   }
 
-  // ==================== 6. DỰNG ẢNH XEM TRƯỚC NHANH (~20ms) & XUẤT FULL CHẤT LƯỢNG GỐC ====================
+  // ==================== 6. DỰNG ẢNH XEM TRƯỚC NHANH & XUẤT FULL CHẤT LƯỢNG GỐC ====================
   function buildCccdCanvas(slot, highRes = false) {
     if (!slot || !slot.img) return null;
     const natEst = estimateNaturalQuadSize(slot.natW, slot.natH, slot.corners);
@@ -1256,7 +1416,7 @@ window.ExtendedTools = (() => {
     if (cvs) slot.previewUrl = cvs.toDataURL('image/png');
   }
 
-  async function ingestCccdFile(side, file) {
+  async function ingestCccdFile(side, file, playAnim = true) {
     const loaded = await loadFileAsOriginalImage(file);
     let res;
     if (extState.cccd.autoOrient) {
@@ -1274,6 +1434,15 @@ window.ExtendedTools = (() => {
       previewUrl: ''
     };
     rebuildCccdPreview(side);
+    if (playAnim && typeof hostCallbacks.playUploadAnimation === 'function') {
+      await hostCallbacks.playUploadAnimation(
+        extState.cccd[side].previewUrl || loaded.dataUrl,
+        file.name,
+        1,
+        `Tải & cắt viền ${side === 'front' ? 'Mặt trước' : 'Mặt sau'} CCCD thành công`
+      );
+    }
+    return extState.cccd[side];
   }
 
   function buildDiplomaCanvas(item, highRes = false) {
@@ -1292,10 +1461,7 @@ window.ExtendedTools = (() => {
       outW = highRes ? Math.max(1750, Math.min(2850, Math.round(natEst.width))) : 960;
       outH = Math.round(outW / finalRatio);
       const maxH = highRes ? 2100 : 720;
-      if (outH > maxH) {
-        outH = maxH;
-        outW = Math.round(outH * finalRatio);
-      }
+      if (outH > maxH) { outH = maxH; outW = Math.round(outH * finalRatio); }
     }
 
     return dewarpPerspectiveToCanvas(item.img, item.corners, outW, outH, {
@@ -1336,6 +1502,14 @@ window.ExtendedTools = (() => {
       previewH: 0
     };
     rebuildDiplomaPreview();
+    if (typeof hostCallbacks.playUploadAnimation === 'function') {
+      await hostCallbacks.playUploadAnimation(
+        extState.diploma.item.previewUrl || loaded.dataUrl,
+        file.name,
+        1,
+        'Tải & nắn phẳng văn bằng thành công'
+      );
+    }
   }
 
   function computeDiplomaPlacementMm(wPx, hPx) {
@@ -1345,13 +1519,8 @@ window.ExtendedTools = (() => {
     const imgRatio = wPx / hPx;
     const boxRatio = DIPLOMA_TPL.boxW / DIPLOMA_TPL.boxH;
     let drawW, drawH;
-    if (imgRatio >= boxRatio) {
-      drawW = DIPLOMA_TPL.boxW;
-      drawH = drawW / imgRatio;
-    } else {
-      drawH = DIPLOMA_TPL.boxH;
-      drawW = drawH * imgRatio;
-    }
+    if (imgRatio >= boxRatio) { drawW = DIPLOMA_TPL.boxW; drawH = drawW / imgRatio; }
+    else { drawH = DIPLOMA_TPL.boxH; drawW = drawH * imgRatio; }
     return {
       x: DIPLOMA_TPL.boxX + (DIPLOMA_TPL.boxW - drawW) / 2,
       y: DIPLOMA_TPL.boxY + (DIPLOMA_TPL.boxH - drawH) / 2,
@@ -1360,7 +1529,7 @@ window.ExtendedTools = (() => {
     };
   }
 
-  // ==================== 7. XUẤT PDF / PNG CHẤT LƯỢNG GỐC (KHÔNG NÉN) ====================
+  // ==================== 7. XUẤT PDF / PNG CHẤT LƯỢNG GỐC ====================
   function showProcessingOverlay(text) {
     const ov = document.createElement('div');
     ov.className = 'pdf-progress-overlay';
@@ -1385,9 +1554,7 @@ window.ExtendedTools = (() => {
       const drawSlot = (slot, yPos) => {
         if (slot && slot.img) {
           const hiCvs = buildCccdCanvas(slot, true);
-          if (hiCvs) {
-            pdf.addImage(hiCvs.toDataURL('image/png'), 'PNG', CCCD_TPL.boxX, yPos, CCCD_TPL.boxW, CCCD_TPL.boxH, undefined, 'NONE');
-          }
+          if (hiCvs) pdf.addImage(hiCvs.toDataURL('image/png'), 'PNG', CCCD_TPL.boxX, yPos, CCCD_TPL.boxW, CCCD_TPL.boxH, undefined, 'NONE');
         }
         if (extState.cccd.showBorder) {
           pdf.setDrawColor(CCCD_TPL.borderRgb[0], CCCD_TPL.borderRgb[1], CCCD_TPL.borderRgb[2]);
@@ -1409,9 +1576,7 @@ window.ExtendedTools = (() => {
   }
 
   async function exportCccdA4Png() {
-    if (!extState.cccd.front && !extState.cccd.back) {
-      throw new Error('Vui lòng tải lên ít nhất 1 ảnh CCCD.');
-    }
+    if (!extState.cccd.front && !extState.cccd.back) throw new Error('Vui lòng tải lên ít nhất 1 ảnh CCCD.');
     const ov = showProcessingOverlay('Đang kết xuất ảnh A4 CCCD (300 DPI)...');
     try {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -1424,9 +1589,7 @@ window.ExtendedTools = (() => {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, c.width, c.height);
 
-      const x = mmToPx(CCCD_TPL.boxX);
-      const w = mmToPx(CCCD_TPL.boxW);
-      const h = mmToPx(CCCD_TPL.boxH);
+      const x = mmToPx(CCCD_TPL.boxX), w = mmToPx(CCCD_TPL.boxW), h = mmToPx(CCCD_TPL.boxH);
       const r = mmToPx(extState.cccd.cornerRadiusMm);
 
       const drawSlot = (slot, yMm) => {
@@ -1496,7 +1659,7 @@ window.ExtendedTools = (() => {
     }
   }
 
-  // ==================== 8. MỞ POPUP ZOOM PHÓNG TO BIỂU MẪU (GIỐNG TAB 1 CHI PHÍ ĐI LỚP) ====================
+  // ==================== 8. POPUP ZOOM PHÓNG TO BIỂU MẪU ====================
   function openZoomedA4Preview(mode) {
     if (typeof hostCallbacks.openScaledA4Modal !== 'function') return;
 
@@ -1515,7 +1678,7 @@ window.ExtendedTools = (() => {
         </div>
       `;
       hostCallbacks.openScaledA4Modal({
-        title: '🔍 Xem phóng to Biểu mẫu A4 xuất CCCD (Chạm +/- hoặc 2 ngón để zoom)',
+        title: 'Xem phóng to Biểu mẫu A4 xuất CCCD (Chạm +/- hoặc 2 ngón để zoom)',
         htmlPages: html,
         tabId: null,
         interactive: false
@@ -1534,14 +1697,14 @@ window.ExtendedTools = (() => {
         </div>
       `;
       hostCallbacks.openScaledA4Modal({
-        title: '🔍 Xem phóng to Biểu mẫu Văn bằng / Chứng chỉ A4 ngang',
+        title: 'Xem phóng to Biểu mẫu Văn bằng / Chứng chỉ A4 ngang',
         htmlPages: html,
         tabId: null,
         interactive: false
       });
     } else if (mode === 'qr' && extState.qr.cardPngUrl) {
       hostCallbacks.openModal({
-        title: '🔍 Xem phóng to Mã QR (1600px sắc nét)',
+        title: 'Xem phóng to Mã QR (1600px sắc nét)',
         size: 'modal-md',
         bodyHtml: `<div style="text-align:center;"><img src="${extState.qr.cardPngUrl}" style="max-width:100%;max-height:74vh;border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,0.2);" /></div>`,
         footerHtml: `<button type="button" class="btn btn-sm btn-glass" data-close-modal>Đóng</button>`
@@ -1549,18 +1712,11 @@ window.ExtendedTools = (() => {
     }
   }
 
-  // ==================== 9. VẼ MÃ QR PNG CHẤT LƯỢNG GỐC ====================
+  // ==================== 9. VẼ MÃ QR PNG CHẤT LƯỢNG GỐC (LINK & VĂN BẢN) ====================
   function getActiveQrPayload() {
     const q = extState.qr;
-    if (q.mode === 'link') return (q.linkValue || '').trim();
     if (q.mode === 'text') return (q.textValue || '').trim();
-    if (q.mode === 'image') {
-      if (q.imageFile && q.imageFile.r2Url) {
-        return q.imageUseViewerPage && q.imageFile.viewUrl ? q.imageFile.viewUrl : q.imageFile.r2Url;
-      }
-      return (q.imageDirectUrl || '').trim();
-    }
-    return '';
+    return (q.linkValue || '').trim();
   }
 
   function wrapCanvasTextLines(ctx, text, maxWidth) {
@@ -1580,32 +1736,21 @@ window.ExtendedTools = (() => {
     return lines;
   }
 
-  async function renderQrCardPng() {
-    const q = extState.qr;
-    const payload = getActiveQrPayload();
-    if (!payload) {
-      q.cardPngUrl = '';
-      q.encodedPayload = '';
-      q.qrVersion = 0;
-      return '';
-    }
+  async function renderQrCardPngFromParams(params) {
+    const payload = String(params.payload || '').trim();
+    if (!payload) return { url: '', version: 0 };
 
-    const effectiveEcl = q.useLogo ? 'H' : (q.ecl || 'H');
+    const effectiveEcl = params.useLogo ? 'H' : (params.ecl || 'H');
     const qrObj = generateQrMatrix(payload, effectiveEcl);
-    q.encodedPayload = payload;
-    q.qrVersion = qrObj.version;
 
     const cardW = 1600;
-    const padX = 110;
-    const padTop = 95;
-    const padBot = 95;
+    const padX = 110, padTop = 95, padBot = 95;
     const maxTextW = cardW - padX * 2;
     const fontFamily = '"Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
-    const measureCanvas = document.createElement('canvas');
-    const mCtx = measureCanvas.getContext('2d');
-    const titleText = (q.title || '').trim();
-    const subText = (q.subtitle || '').trim();
+    const mCtx = document.createElement('canvas').getContext('2d');
+    const titleText = (params.title || '').trim();
+    const subText = (params.subtitle || '').trim();
 
     mCtx.font = `700 60px ${fontFamily}`;
     const titleLines = titleText ? wrapCanvasTextLines(mCtx, titleText, maxTextW) : [];
@@ -1639,7 +1784,7 @@ window.ExtendedTools = (() => {
     ctx.stroke();
 
     if (titleLines.length > 0) {
-      ctx.fillStyle = q.fgColor || '#0f172a';
+      ctx.fillStyle = params.fgColor || '#0f172a';
       ctx.font = `700 60px ${fontFamily}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
@@ -1649,7 +1794,7 @@ window.ExtendedTools = (() => {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(qrX, qrY, qrDrawSize, qrDrawSize);
 
-    ctx.fillStyle = q.fgColor || '#0f172a';
+    ctx.fillStyle = params.fgColor || '#0f172a';
     for (let r = 0; r < qrObj.size; r++) {
       for (let c = 0; c < qrObj.size; c++) {
         if (qrObj.modules[r][c]) {
@@ -1658,8 +1803,8 @@ window.ExtendedTools = (() => {
       }
     }
 
-    if (q.useLogo) {
-      const logoSrc = q.customLogoUrl || hostCallbacks.getAdminLogo() || './assets/icon.svg';
+    if (params.useLogo) {
+      const logoSrc = params.customLogoUrl || hostCallbacks.getAdminLogo() || './assets/icon.svg';
       const logoImg = await new Promise((res) => {
         const im = new Image();
         im.crossOrigin = 'anonymous';
@@ -1695,17 +1840,39 @@ window.ExtendedTools = (() => {
       subLines.forEach((line, idx) => ctx.fillText(line, cardW / 2, subStartY + idx * subLineH));
     }
 
-    q.cardPngUrl = canvas.toDataURL('image/png');
+    return { url: canvas.toDataURL('image/png'), version: qrObj.version };
+  }
+
+  async function renderQrCardPng() {
+    const q = extState.qr;
+    const payload = getActiveQrPayload();
+    if (!payload) {
+      q.cardPngUrl = '';
+      q.encodedPayload = '';
+      q.qrVersion = 0;
+      return '';
+    }
+    const res = await renderQrCardPngFromParams({
+      payload,
+      title: q.title,
+      subtitle: q.subtitle,
+      fgColor: q.fgColor,
+      ecl: q.ecl,
+      useLogo: q.useLogo,
+      customLogoUrl: q.customLogoUrl
+    });
+    q.encodedPayload = payload;
+    q.qrVersion = res.version;
+    q.cardPngUrl = res.url;
     return q.cardPngUrl;
   }
 
-  // ==================== 10. BỘ KÉO CHỈNH 4 GÓC SIÊU MƯỢT 60FPS (PRE-CACHED BITMAP + rAF) ====================
+  // ==================== 10. BỘ KÉO CHỈNH 4 GÓC SIÊU MƯỢT 60FPS ====================
   function mountSmoothCornerEditor(canvasEl, itemObj, onCornersCommitted) {
     if (!canvasEl || !itemObj || !itemObj.img) return null;
     const ctx = canvasEl.getContext('2d');
     const img = itemObj.img;
-    const natW = itemObj.natW;
-    const natH = itemObj.natH;
+    const natW = itemObj.natW, natH = itemObj.natH;
     const DPR = Math.min(2, window.devicePixelRatio || 1.5);
 
     const wrapW = Math.max(260, canvasEl.parentElement ? canvasEl.parentElement.clientWidth - 16 : 480);
@@ -1719,13 +1886,11 @@ window.ExtendedTools = (() => {
     canvasEl.width = Math.round(cssW * DPR);
     canvasEl.height = Math.round(cssH * DPR);
 
-    // PRE-CACHE ảnh hiển thị đúng kích thước canvas 1 LẦN DUY NHẤT -> kéo góc 60fps KHÔNG BAO GIỜ LAG!
     const displayBuf = document.createElement('canvas');
     displayBuf.width = canvasEl.width;
     displayBuf.height = canvasEl.height;
     displayBuf.getContext('2d').drawImage(img, 0, 0, displayBuf.width, displayBuf.height);
 
-    // PRE-CACHE bản ảnh kính lúp trung gian (~1400px) để lấy vùng zoom nhanh <0.3ms!
     const loupeScale = Math.min(1, 1400 / Math.max(natW, natH));
     const loupeBuf = document.createElement('canvas');
     loupeBuf.width = Math.max(64, Math.round(natW * loupeScale));
@@ -1744,7 +1909,6 @@ window.ExtendedTools = (() => {
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
       const pts = itemObj.corners.map((p) => ({ x: p.x * cssW, y: p.y * cssH }));
 
-      // Phủ tối nhẹ vùng nền bị cắt bỏ bên ngoài
       ctx.save();
       ctx.fillStyle = 'rgba(15, 23, 42, 0.44)';
       ctx.beginPath();
@@ -1757,7 +1921,6 @@ window.ExtendedTools = (() => {
       ctx.fill('evenodd');
       ctx.restore();
 
-      // Khung viền xanh CamScanner
       ctx.save();
       ctx.strokeStyle = '#10b981';
       ctx.lineWidth = 2.4;
@@ -1769,7 +1932,6 @@ window.ExtendedTools = (() => {
       ctx.closePath();
       ctx.stroke();
 
-      // 4 điểm trung điểm cạnh phụ trợ để dễ căn thẳng
       ctx.fillStyle = 'rgba(16, 185, 129, 0.9)';
       for (let i = 0; i < 4; i++) {
         const a = pts[i], b = pts[(i + 1) % 4];
@@ -1778,7 +1940,6 @@ window.ExtendedTools = (() => {
         ctx.fill();
       }
 
-      // 4 nút kéo góc (1, 2, 3, 4)
       const labels = ['1', '2', '3', '4'];
       pts.forEach((p, idx) => {
         const active = idx === dragIdx;
@@ -1798,11 +1959,9 @@ window.ExtendedTools = (() => {
       });
       ctx.restore();
 
-      // Kính lúp phóng đại mượt tức thì từ loupeBuf
       if (dragIdx >= 0) {
         const pNorm = itemObj.corners[dragIdx];
-        const loupeR = 44;
-        const margin = 10;
+        const loupeR = 44, margin = 10;
         const lx = pNorm.x > 0.5 ? (margin + loupeR) : (cssW - margin - loupeR);
         const ly = margin + loupeR;
         const srcCx = pNorm.x * loupeBuf.width;
@@ -1815,11 +1974,7 @@ window.ExtendedTools = (() => {
         ctx.clip();
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(lx - loupeR, ly - loupeR, loupeR * 2, loupeR * 2);
-        ctx.drawImage(
-          loupeBuf,
-          srcCx - srcSpan / 2, srcCy - srcSpan / 2, srcSpan, srcSpan,
-          lx - loupeR, ly - loupeR, loupeR * 2, loupeR * 2
-        );
+        ctx.drawImage(loupeBuf, srcCx - srcSpan / 2, srcCy - srcSpan / 2, srcSpan, srcSpan, lx - loupeR, ly - loupeR, loupeR * 2, loupeR * 2);
         ctx.strokeStyle = '#ef4444';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
@@ -1924,10 +2079,10 @@ window.ExtendedTools = (() => {
 
         const doRotate = async (deg) => {
           const rot = await rotateImageDegrees(slot.img, deg);
-          slot.img = rot.img;
-          slot.natW = rot.natW;
-          slot.natH = rot.natH;
-          slot.corners = detectDocumentCorners(slot.img, true);
+          slot.img = rot.img; slot.natW = rot.natW; slot.natH = rot.natH;
+          slot.corners = deg === 180
+            ? orderQuadCorners(slot.corners.map((p) => ({ x: 1 - p.x, y: 1 - p.y })))
+            : detectDocumentCorners(slot.img, true);
           editor = mountSmoothCornerEditor(cvs, slot);
         };
 
@@ -1953,12 +2108,12 @@ window.ExtendedTools = (() => {
     });
   }
 
-  // ==================== 11. RENDER SPLIT WORKSPACE (GIỐNG HỆT TAB 1 CHI PHÍ ĐI LỚP — GỌN ĐẸP, BẤM ĐỂ ZOOM) ====================
+  // ==================== 11. RENDER SPLIT WORKSPACE + LỊCH SỬ MÃ QR THEO TÀI KHOẢN ====================
   function renderCccdLeftControls() {
     const c = extState.cccd;
     return `
       <div class="ext-section-note">
-        Tải lên <strong>2 ảnh Mặt trước &amp; Mặt sau CCCD</strong> (đúng 2 mặt trên 1 tờ A4). Hệ thống tự cắt sát viền, bỏ nền thừa, tự xoay đúng chiều, bo cong mềm 4 góc và chèn căn giữa vào biểu mẫu xuất <strong>PDF</strong>.
+        Tải lên <strong>2 ảnh Mặt trước &amp; Mặt sau CCCD</strong> (đúng 2 mặt trên 1 tờ A4). Bộ nhận diện 4 cạnh thế hệ mới khớp chính xác mép thẻ mà <strong>không cắt phạm chữ bên trong</strong>, tự xoay đúng chiều, bo cong mềm 4 góc và xuất <strong>PDF</strong> chất lượng gốc.
       </div>
 
       <div style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;">
@@ -1967,7 +2122,6 @@ window.ExtendedTools = (() => {
         ${(c.front || c.back) ? `<button type="button" class="btn btn-sm btn-glass" id="cccdSwapBtn">⇅ Đổi Trước ↔ Sau</button><button type="button" class="btn btn-sm btn-danger" id="cccdClearAllBtn">${ICO.trash} Xoá làm mới</button>` : ''}
       </div>
 
-      <!-- 2 thẻ nhập liệu gọn gàng theo từng hàng (KHÔNG hiển thị ảnh to gây nhầm thành 4 ảnh!) -->
       ${[
         { key: 'front', num: '1', title: 'Mặt trước CCCD', slot: c.front },
         { key: 'back', num: '2', title: 'Mặt sau CCCD', slot: c.back }
@@ -2138,60 +2292,30 @@ window.ExtendedTools = (() => {
     ];
     return `
       <div class="ext-section-note">
-        Tạo mã QR trực tiếp tại trình duyệt — <strong>0% quảng cáo, dùng vĩnh viễn</strong>, hỗ trợ Link, Văn bản tiếng Việt và Hình ảnh, kèm khung tiêu đề sắc nét tải <strong>PNG 1600px</strong>.
+        Tạo mã QR trực tiếp tại trình duyệt — <strong>0% quảng cáo, dùng vĩnh viễn</strong>, hỗ trợ Link và Văn bản tiếng Việt, tự động lưu lịch sử theo từng tài khoản khi bấm <strong>Tạo / Cập nhật QR</strong> và tải <strong>PNG 1600px</strong> sắc nét.
       </div>
 
       <div class="field-group">
         <label class="field-label">1. Chọn nguồn tạo mã QR</label>
-        <div class="seg-control" id="qrModeSeg" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
-          <button type="button" class="seg-btn ${q.mode === 'link' ? 'active' : ''}" data-qrmode="link">Từ Link</button>
-          <button type="button" class="seg-btn ${q.mode === 'text' ? 'active' : ''}" data-qrmode="text">Từ Văn bản</button>
-          <button type="button" class="seg-btn ${q.mode === 'image' ? 'active' : ''}" data-qrmode="image">Từ Hình ảnh</button>
+        <div class="seg-control" id="qrModeSeg" style="width:100%;display:grid;grid-template-columns:repeat(2,1fr);">
+          <button type="button" class="seg-btn ${q.mode === 'link' ? 'active' : ''}" data-qrmode="link">🔗 Từ Link</button>
+          <button type="button" class="seg-btn ${q.mode === 'text' ? 'active' : ''}" data-qrmode="text">📝 Từ Văn bản</button>
         </div>
       </div>
 
       ${q.mode === 'link' ? `
         <div class="field-group">
-          <label class="field-label">Đường dẫn (Link khoá học, Google Form, Tài liệu...)</label>
+          <label class="field-label">Đường dẫn (Link khoá học, Google Form, Google Drive ảnh/tài liệu...)</label>
           <input class="input-ctl" id="qrLinkInput" type="url" placeholder="https://docs.google.com/forms/..." value="${U().escapeHtml(q.linkValue)}" />
+          <div class="field-hint" style="margin-top:4px;">Mã hoá thẳng đường link gốc — quét mở trực tiếp không qua trung gian quảng cáo.</div>
         </div>
-      ` : ''}
-
-      ${q.mode === 'text' ? `
+      ` : `
         <div class="field-group">
           <label class="field-label">Nội dung văn bản (Hỗ trợ đầy đủ tiếng Việt có dấu)</label>
-          <textarea class="textarea-ctl" id="qrTextInput" rows="4" placeholder="Nhập thông tin lớp học, lịch trình, mật khẩu Wi-Fi...">${U().escapeHtml(q.textValue)}</textarea>
+          <textarea class="textarea-ctl" id="qrTextInput" rows="4" placeholder="Nhập thông tin lớp học, lịch trình, mật khẩu Wi-Fi, hướng dẫn...">${U().escapeHtml(q.textValue)}</textarea>
+          <div class="field-hint" style="margin-top:4px;">Điện thoại quét sẽ đọc thẳng đoạn văn bản này kể cả khi ngoại tuyến.</div>
         </div>
-      ` : ''}
-
-      ${q.mode === 'image' ? `
-        <div class="field-group">
-          <label class="field-label">Tải ảnh để tạo mã QR (Giữ nguyên chất lượng gốc)</label>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
-            <button type="button" class="btn btn-sm btn-primary" id="qrPickImgBtn" ${q.imageUploading ? 'disabled' : ''}>
-              ${ICO.upload} ${q.imageUploading ? 'Đang tải lên kho riêng...' : 'Tải ảnh tạo mã QR'}
-            </button>
-            <input type="file" id="qrImgFileInput" accept="image/*" class="hidden" />
-            ${q.imageFile ? `<button type="button" class="btn btn-xs btn-danger" id="qrClearImgBtn">✕ Xoá</button>` : ''}
-          </div>
-          ${q.imageFile ? `
-            <div class="ext-qr-img-status">
-              <img src="${q.imageFile.dataUrl}" alt="Ảnh QR" />
-              <div style="min-width:0;flex:1;">
-                <div style="font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${U().escapeHtml(q.imageFile.name)}</div>
-                <div class="field-hint">${q.imageFile.r2Url ? '✓ Đã lưu kho Cloudflare R2 riêng (không quảng cáo)' : 'Chưa kết nối R2 — hãy dán link ảnh bên dưới'}</div>
-              </div>
-            </div>
-            <label style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;margin-top:8px;cursor:pointer;">
-              <input type="checkbox" id="qrImgViewerCb" ${q.imageUseViewerPage ? 'checked' : ''} /> Mở trang xem ảnh kèm Tiêu đề sạch (không quảng cáo)
-            </label>
-          ` : ''}
-          <div style="margin-top:8px;">
-            <label class="field-label" style="font-size:12px;">Hoặc dán sẵn đường link ảnh trực tiếp:</label>
-            <input class="input-ctl" id="qrImgDirectUrlInp" type="url" placeholder="https://..." value="${U().escapeHtml(q.imageDirectUrl)}" />
-          </div>
-        </div>
-      ` : ''}
+      `}
 
       <div class="form-row-2">
         <div class="field-group">
@@ -2214,7 +2338,7 @@ window.ExtendedTools = (() => {
         <div class="ext-opt-checks">
           <label><input type="checkbox" id="qrUseLogoCb" ${q.useLogo ? 'checked' : ''} /> Chèn Logo vào tâm mã QR</label>
           ${q.useLogo ? `
-            <button type="button" class="btn btn-xs btn-glass" id="qrPickLogoBtn">Chọn logo riêng</button>
+            <button type="button" class="btn btn-xs btn-glass" id="qrPickLogoBtn">${ICO.upload} Chọn logo riêng</button>
             <input type="file" id="qrLogoFileInput" accept="image/*" class="hidden" />
             ${q.customLogoUrl ? `<button type="button" class="btn btn-xs btn-glass" id="qrResetLogoBtn">Mặc định</button>` : ''}
           ` : ''}
@@ -2222,9 +2346,58 @@ window.ExtendedTools = (() => {
       </div>
 
       <div class="ext-export-bar">
-        <button type="button" class="btn btn-primary" id="qrBuildBtn">Tạo / Cập nhật QR</button>
-        <button type="button" class="btn btn-success" id="qrDownloadPngBtn" ${!q.cardPngUrl ? 'disabled' : ''}>Tải PNG chất lượng gốc</button>
+        <button type="button" class="btn btn-glass ext-mob-zoom-btn" id="extMobZoomBtn">${ICO.eye} Xem QR</button>
+        <button type="button" class="btn btn-primary" id="qrBuildBtn">💾 Tạo / Cập nhật QR &amp; Lưu lịch sử</button>
+        <button type="button" class="btn btn-success" id="qrDownloadPngBtn" ${!q.cardPngUrl ? 'disabled' : ''}>${ICO.download} Tải PNG gốc</button>
       </div>
+    `;
+  }
+
+  function renderQrHistorySectionHtml() {
+    const q = extState.qr;
+    const allItems = (hostCallbacks.getQrHistory ? hostCallbacks.getQrHistory() : [])
+      .filter((it) => it && (it.mode === 'link' || it.mode === 'text'));
+    const normQ = U().normalizeText(q.historySearch || '').trim();
+    const filtered = allItems.filter((it) => {
+      if (q.historyFilter !== 'all' && it.mode !== q.historyFilter) return false;
+      if (!normQ) return true;
+      return U().normalizeText(`${it.title || ''} ${it.subtitle || ''} ${it.payload || ''}`).includes(normQ);
+    });
+
+    return `
+      <div class="history-search-row">
+        <h3 class="card-title" style="font-size:15.5px;">🗂 Lịch sử tạo mã QR (${filtered.length})</h3>
+        <input class="input-ctl" id="qrHistorySearchInp" style="max-width:250px;" placeholder="🔍 Tìm theo tiêu đề, link, nội dung..." value="${U().escapeHtml(q.historySearch || '')}" />
+      </div>
+      <div class="history-filter-bar">
+        ${[
+          { k: 'all', lbl: 'Tất cả' },
+          { k: 'link', lbl: '🔗 Link' },
+          { k: 'text', lbl: '📝 Văn bản' }
+        ].map((f) => `<button type="button" class="history-filter-pill ${q.historyFilter === f.k ? 'active' : ''}" data-qr-hfilt="${f.k}">${f.lbl}</button>`).join('')}
+      </div>
+      ${filtered.length === 0 ? `<div class="field-hint" style="padding:10px 0;">Chưa có mã QR nào được lưu cho tài khoản này. Nhập Link hoặc Văn bản rồi bấm <strong>"Tạo / Cập nhật QR &amp; Lưu lịch sử"</strong>.</div>` : ''}
+      ${filtered.map((item) => {
+        const badgeHtml = item.mode === 'link'
+          ? '<span class="fmt-badge fmt-docx">🔗 Link</span>'
+          : '<span class="fmt-badge fmt-xlsx">📝 Văn bản</span>';
+        const displayTitle = (item.title || '').trim() || (item.payload || '').slice(0, 60);
+        const snippet = String(item.payload || '').length > 88 ? `${String(item.payload).slice(0, 88)}...` : String(item.payload || '');
+        return `
+          <div class="history-item-card">
+            <div class="history-item-meta">
+              <div class="history-item-title">${U().escapeHtml(displayTitle)} ${badgeHtml}</div>
+              <div class="history-item-sub" style="word-break:break-all;">${U().escapeHtml(snippet)}</div>
+              <div class="history-item-sub" style="margin-top:2px;">🕒 ${U().formatDateTimeVN(item.updatedAt || item.createdAt)}</div>
+            </div>
+            <div class="history-item-actions">
+              <button type="button" class="btn btn-xs btn-glass" data-qrh-load="${U().escapeHtml(item.id)}" title="Nạp lại để xem hoặc chỉnh sửa">${ICO.eye} Xem</button>
+              <button type="button" class="btn btn-xs btn-primary" data-qrh-dl="${U().escapeHtml(item.id)}" title="Tải ngay ảnh PNG 1600px">${ICO.download} PNG</button>
+              <button type="button" class="btn btn-xs btn-danger" data-qrh-del="${U().escapeHtml(item.id)}" title="Xoá khỏi lịch sử">${ICO.trash}</button>
+            </div>
+          </div>
+        `;
+      }).join('')}
     `;
   }
 
@@ -2235,13 +2408,21 @@ window.ExtendedTools = (() => {
         ${q.cardPngUrl
           ? `<img src="${q.cardPngUrl}" alt="Mã QR" class="ext-qr-preview-img" id="extClickablePreview" title="Bấm để phóng to" />
              <div class="ext-preview-caption">Mã QR chuẩn ISO (V${q.qrVersion}) • 1600px sắc nét • Không quảng cáo</div>`
-          : `<div class="ext-slot-empty-lbl" style="padding:48px 16px;">Nhập đường link, văn bản hoặc tải ảnh lên<br/>để xem trước mã QR sắc nét tại đây</div>`}
+          : `<div class="ext-slot-empty-lbl" style="padding:48px 16px;">Nhập đường link hoặc văn bản tiếng Việt<br/>để xem trước mã QR sắc nét tại đây</div>`}
       </div>
     `;
   }
 
+  function refreshQrHistoryPanel() {
+    const panel = document.getElementById('qrHistoryPanelSection');
+    if (!panel || extState.subTab !== 'qr') return;
+    panel.innerHTML = renderQrHistorySectionHtml();
+    bindQrHistoryEvents(panel);
+  }
+
   function renderWorkspace(containerEl) {
     if (!containerEl) return;
+    lastContainerEl = containerEl;
     ensureCriticalStylesLoaded();
     const sub = extState.subTab;
     const leftPct = hostCallbacks.getSplitLeftPct ? hostCallbacks.getSplitLeftPct() : 52;
@@ -2252,7 +2433,6 @@ window.ExtendedTools = (() => {
 
     containerEl.innerHTML = `
       <div class="tab-split-container" id="tabSplitContainer" style="--split-left-pct:${leftPct}%;">
-        <!-- CỘT TRÁI: ĐIỀU KHIỂN GỌN GÀNG (CUỘN ĐỘC LẬP NHƯ TAB 1) -->
         <div class="split-left-pane" id="splitLeftPane">
           <div class="glass-panel workspace-card ext-hero-card">
             <div class="card-header-bar">
@@ -2267,12 +2447,11 @@ window.ExtendedTools = (() => {
               ${sub === 'cccd' ? renderCccdLeftControls() : (sub === 'diploma' ? renderDiplomaLeftControls() : renderQrLeftControls())}
             </div>
           </div>
+          ${sub === 'qr' ? `<section class="glass-panel history-panel" id="qrHistoryPanelSection">${renderQrHistorySectionHtml()}</section>` : ''}
         </div>
 
-        <!-- THANH KÉO CHIA CỘT GIỮA -->
         <div class="split-resizer" id="splitResizer" title="Kéo sang trái/phải để chỉnh độ rộng (Nhấp đúp để đặt 50/50)"></div>
 
-        <!-- CỘT PHẢI: KHUNG XEM TRƯỚC GỌN NHƯ TAB 1 — BẤM ĐỂ PHÓNG TO ZOOM TUỲ Ý -->
         <div class="glass-panel split-right-pane" id="splitRightPane">
           <div class="card-header-bar" style="margin-bottom:10px;padding-bottom:8px;flex-shrink:0;">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -2325,12 +2504,20 @@ window.ExtendedTools = (() => {
         const files = Array.from(pickBothInp.files || []);
         if (!files.length) return;
         try {
-          hostCallbacks.showToast('Đang tự cắt viền & cân đều ảnh CCCD...', 'info', 2000);
-          if (files[0]) await ingestCccdFile('front', files[0]);
-          if (files[1]) await ingestCccdFile('back', files[1]);
+          let firstPreview = '';
+          if (files[0]) {
+            const s1 = await ingestCccdFile('front', files[0], false);
+            firstPreview = s1.previewUrl;
+          }
+          if (files[1]) {
+            await ingestCccdFile('back', files[1], false);
+          }
           pickBothInp.value = '';
+          if (typeof hostCallbacks.playUploadAnimation === 'function') {
+            await hostCallbacks.playUploadAnimation(firstPreview, files[0].name, Math.min(2, files.length), 'Tải ảnh CCCD & cắt viền thành công');
+          }
           rerender();
-          hostCallbacks.showToast('Đã đặt ảnh CCCD đúng vào biểu mẫu A4!', 'success');
+          hostCallbacks.showToast('Đã cắt sát viền & đặt ảnh CCCD vào đúng biểu mẫu A4!', 'success');
         } catch (err) {
           hostCallbacks.showToast('Lỗi xử lý ảnh CCCD: ' + err.message, 'error', 4000);
         }
@@ -2347,7 +2534,7 @@ window.ExtendedTools = (() => {
           const f = inp.files && inp.files[0];
           if (!f) return;
           try {
-            await ingestCccdFile(side, f);
+            await ingestCccdFile(side, f, true);
             inp.value = '';
             rerender();
             hostCallbacks.showToast(`Đã cắt sát viền ${side === 'front' ? 'mặt trước' : 'mặt sau'} CCCD!`, 'success', 2000);
@@ -2366,7 +2553,7 @@ window.ExtendedTools = (() => {
           const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
           if (!f) return;
           try {
-            await ingestCccdFile(side, f);
+            await ingestCccdFile(side, f, true);
             rerender();
           } catch (err) {
             hostCallbacks.showToast('Lỗi đọc ảnh: ' + err.message, 'error');
@@ -2385,9 +2572,7 @@ window.ExtendedTools = (() => {
         const slot = c[side];
         if (!slot || !slot.img) return;
         const rot = await rotateImageDegrees(slot.img, deg);
-        slot.img = rot.img;
-        slot.natW = rot.natW;
-        slot.natH = rot.natH;
+        slot.img = rot.img; slot.natW = rot.natW; slot.natH = rot.natH;
         slot.corners = deg === 180
           ? orderQuadCorners(slot.corners.map((p) => ({ x: 1 - p.x, y: 1 - p.y })))
           : detectDocumentCorners(slot.img, true);
@@ -2420,23 +2605,9 @@ window.ExtendedTools = (() => {
     const borderCb = containerEl.querySelector('#cccdShowBorderCb');
     if (borderCb) borderCb.onchange = () => { c.showBorder = borderCb.checked; rerender(); };
     const sharpCb = containerEl.querySelector('#cccdSharpenCb');
-    if (sharpCb) {
-      sharpCb.onchange = () => {
-        c.sharpen = sharpCb.checked;
-        if (c.front) rebuildCccdPreview('front');
-        if (c.back) rebuildCccdPreview('back');
-        rerender();
-      };
-    }
+    if (sharpCb) sharpCb.onchange = () => { c.sharpen = sharpCb.checked; if (c.front) rebuildCccdPreview('front'); if (c.back) rebuildCccdPreview('back'); rerender(); };
     const magicCb = containerEl.querySelector('#cccdMagicCb');
-    if (magicCb) {
-      magicCb.onchange = () => {
-        c.magicEnhance = magicCb.checked;
-        if (c.front) rebuildCccdPreview('front');
-        if (c.back) rebuildCccdPreview('back');
-        rerender();
-      };
-    }
+    if (magicCb) magicCb.onchange = () => { c.magicEnhance = magicCb.checked; if (c.front) rebuildCccdPreview('front'); if (c.back) rebuildCccdPreview('back'); rerender(); };
     const autoOrientCb = containerEl.querySelector('#cccdAutoOrientCb');
     if (autoOrientCb) autoOrientCb.onchange = () => { c.autoOrient = autoOrientCb.checked; };
 
@@ -2476,7 +2647,6 @@ window.ExtendedTools = (() => {
         const f = fileInp.files && fileInp.files[0];
         if (!f) return;
         try {
-          hostCallbacks.showToast('Đang tự nhận diện 4 góc, xoay chiều & nắn phẳng như CamScanner...', 'info', 2200);
           await ingestDiplomaFile(f);
           fileInp.value = '';
           rerender();
@@ -2529,9 +2699,7 @@ window.ExtendedTools = (() => {
     const rotateDiploma = async (deg) => {
       if (!d.item) return;
       const rot = await rotateImageDegrees(d.item.img, deg);
-      d.item.img = rot.img;
-      d.item.natW = rot.natW;
-      d.item.natH = rot.natH;
+      d.item.img = rot.img; d.item.natW = rot.natW; d.item.natH = rot.natH;
       d.item.corners = deg === 180
         ? orderQuadCorners(d.item.corners.map((p) => ({ x: 1 - p.x, y: 1 - p.y })))
         : detectDocumentCorners(d.item.img, false);
@@ -2541,40 +2709,20 @@ window.ExtendedTools = (() => {
     };
 
     const autoBtn = containerEl.querySelector('#dipAutoDetectBtn');
-    if (autoBtn) {
-      autoBtn.onclick = () => {
-        if (!d.item) return;
-        d.item.corners = detectDocumentCorners(d.item.img, false);
-        rebuildDiplomaPreview();
-        rerender();
-        hostCallbacks.showToast('Đã tự nhận diện lại 4 góc văn bằng!', 'info', 1800);
-      };
-    }
+    if (autoBtn) autoBtn.onclick = () => { if (!d.item) return; d.item.corners = detectDocumentCorners(d.item.img, false); rebuildDiplomaPreview(); rerender(); hostCallbacks.showToast('Đã tự nhận diện lại 4 góc văn bằng!', 'info', 1800); };
     const rotL = containerEl.querySelector('#dipRotLBtn');
     if (rotL) rotL.onclick = () => rotateDiploma(-90);
     const rotR = containerEl.querySelector('#dipRotRBtn');
     if (rotR) rotR.onclick = () => rotateDiploma(90);
     const flip180 = containerEl.querySelector('#dipFlip180Btn');
     if (flip180) flip180.onclick = () => rotateDiploma(180);
-
     const resetBtn = containerEl.querySelector('#dipResetFullBtn');
-    if (resetBtn) {
-      resetBtn.onclick = () => {
-        if (!d.item) return;
-        d.item.corners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
-        rebuildDiplomaPreview();
-        rerender();
-      };
-    }
+    if (resetBtn) resetBtn.onclick = () => { if (!d.item) return; d.item.corners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]; rebuildDiplomaPreview(); rerender(); };
     const clearBtn = containerEl.querySelector('#dipClearBtn');
     if (clearBtn) clearBtn.onclick = () => { d.item = null; rerender(); };
 
     containerEl.querySelectorAll('#dipFitModeSeg [data-fit]').forEach((b) => {
-      b.onclick = () => {
-        d.fitMode = b.dataset.fit;
-        if (d.item) rebuildDiplomaPreview();
-        rerender();
-      };
+      b.onclick = () => { d.fitMode = b.dataset.fit; if (d.item) rebuildDiplomaPreview(); rerender(); };
     });
     const borderCb = containerEl.querySelector('#dipShowBorderCb');
     if (borderCb) borderCb.onchange = () => { d.showBorder = borderCb.checked; rerender(); };
@@ -2609,6 +2757,87 @@ window.ExtendedTools = (() => {
     }
   }
 
+  function bindQrHistoryEvents(panel) {
+    if (!panel) return;
+    const q = extState.qr;
+
+    const searchInp = panel.querySelector('#qrHistorySearchInp');
+    if (searchInp) {
+      searchInp.oninput = (e) => {
+        q.historySearch = e.target.value;
+        const pos = e.target.selectionStart;
+        refreshQrHistoryPanel();
+        const re = document.getElementById('qrHistorySearchInp');
+        if (re) { re.focus(); re.setSelectionRange(pos, pos); }
+      };
+    }
+
+    panel.querySelectorAll('[data-qr-hfilt]').forEach((btn) => {
+      btn.onclick = () => {
+        q.historyFilter = btn.dataset.qrHfilt;
+        refreshQrHistoryPanel();
+      };
+    });
+
+    const getById = (id) => (hostCallbacks.getQrHistory ? hostCallbacks.getQrHistory() : []).find((x) => x.id === id);
+
+    panel.querySelectorAll('[data-qrh-load]').forEach((btn) => {
+      btn.onclick = async () => {
+        const item = getById(btn.dataset.qrhLoad);
+        if (!item) return;
+        q.mode = item.mode === 'text' ? 'text' : 'link';
+        if (q.mode === 'link') q.linkValue = item.payload || '';
+        else q.textValue = item.payload || '';
+        q.title = item.title || '';
+        q.subtitle = item.subtitle || '';
+        q.fgColor = item.fgColor || '#0f172a';
+        q.useLogo = !!item.useLogo;
+        await renderQrCardPng();
+        if (lastContainerEl) renderWorkspace(lastContainerEl);
+        const lp = document.getElementById('splitLeftPane');
+        if (lp) lp.scrollTo({ top: 0, behavior: 'smooth' });
+        hostCallbacks.showToast('Đã nạp mã QR từ lịch sử!', 'info', 1800);
+      };
+    });
+
+    panel.querySelectorAll('[data-qrh-dl]').forEach((btn) => {
+      btn.onclick = async () => {
+        const item = getById(btn.dataset.qrhDl);
+        if (!item) return;
+        try {
+          const res = await renderQrCardPngFromParams({
+            payload: item.payload,
+            title: item.title,
+            subtitle: item.subtitle,
+            fgColor: item.fgColor || '#0f172a',
+            ecl: 'H',
+            useLogo: !!item.useLogo,
+            customLogoUrl: ''
+          });
+          const titlePart = (item.title || '').trim() ? ` - ${item.title.trim().slice(0, 45)}` : '';
+          const fname = safeDownloadFilename(`Mã QR${titlePart} ${buildTodayFileSuffix()}`, 'png');
+          triggerDataUrlDownload(res.url, fname);
+          hostCallbacks.showToast(`Đã tải "${fname}" chất lượng gốc!`, 'success', 2200);
+        } catch (err) {
+          hostCallbacks.showToast('Lỗi tạo PNG QR: ' + err.message, 'error');
+        }
+      };
+    });
+
+    panel.querySelectorAll('[data-qrh-del]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.dataset.qrhDel;
+        const item = getById(id);
+        const label = (item && (item.title || item.payload)) || 'Mã QR đã lưu';
+        hostCallbacks.showConfirmDelete(`Bạn có chắc chắn muốn xoá mã QR "${String(label).slice(0, 50)}" khỏi lịch sử?`, async () => {
+          await hostCallbacks.deleteQrHistoryItem(id);
+          refreshQrHistoryPanel();
+          hostCallbacks.showToast('Đã xoá mã QR khỏi lịch sử', 'success');
+        }, String(label).slice(0, 40));
+      };
+    });
+  }
+
   function bindQrEvents(containerEl) {
     const q = extState.qr;
     const rerender = () => renderWorkspace(containerEl);
@@ -2623,13 +2852,15 @@ window.ExtendedTools = (() => {
           stage.innerHTML = q.cardPngUrl
             ? `<img src="${q.cardPngUrl}" alt="Mã QR" class="ext-qr-preview-img" id="extClickablePreview" title="Bấm để phóng to" />
                <div class="ext-preview-caption">Mã QR chuẩn ISO (V${q.qrVersion}) • 1600px sắc nét • Không quảng cáo</div>`
-            : `<div class="ext-slot-empty-lbl" style="padding:48px 16px;">Nhập đường link, văn bản hoặc tải ảnh lên<br/>để xem trước mã QR sắc nét tại đây</div>`;
+            : `<div class="ext-slot-empty-lbl" style="padding:48px 16px;">Nhập đường link hoặc văn bản tiếng Việt<br/>để xem trước mã QR sắc nét tại đây</div>`;
           const imgClick = stage.querySelector('#extClickablePreview');
           if (imgClick) imgClick.onclick = () => openZoomedA4Preview('qr');
         }
         if (dlBtn) dlBtn.disabled = !q.cardPngUrl;
+        return !!q.cardPngUrl;
       } catch (err) {
         if (showErrToast) hostCallbacks.showToast(err.message, 'error', 3600);
+        return false;
       }
     };
 
@@ -2640,7 +2871,7 @@ window.ExtendedTools = (() => {
 
     containerEl.querySelectorAll('#qrModeSeg [data-qrmode]').forEach((b) => {
       b.onclick = () => {
-        q.mode = b.dataset.qrmode;
+        q.mode = b.dataset.qrmode === 'text' ? 'text' : 'link';
         rerender();
         updateQrPreviewOnly(false);
       };
@@ -2653,72 +2884,10 @@ window.ExtendedTools = (() => {
     if (txtInp) txtInp.oninput = () => { q.textValue = txtInp.value; scheduleLiveQr(); };
 
     const titleInp = containerEl.querySelector('#qrTitleInput');
-    if (titleInp) {
-      titleInp.oninput = () => {
-        q.title = titleInp.value;
-        if (q.imageFile && q.imageFile.r2Key) {
-          const tParam = q.title.trim() ? `&title=${encodeURIComponent(q.title.trim())}` : '';
-          q.imageFile.viewUrl = `${window.location.origin}/api/r2?key=${encodeURIComponent(q.imageFile.r2Key)}&view=1${tParam}`;
-        }
-        scheduleLiveQr();
-      };
-    }
+    if (titleInp) titleInp.oninput = () => { q.title = titleInp.value; scheduleLiveQr(); };
 
     const subInp = containerEl.querySelector('#qrSubInput');
     if (subInp) subInp.oninput = () => { q.subtitle = subInp.value; scheduleLiveQr(); };
-
-    const directUrlInp = containerEl.querySelector('#qrImgDirectUrlInp');
-    if (directUrlInp) directUrlInp.oninput = () => { q.imageDirectUrl = directUrlInp.value; scheduleLiveQr(); };
-
-    const viewerCb = containerEl.querySelector('#qrImgViewerCb');
-    if (viewerCb) viewerCb.onchange = () => { q.imageUseViewerPage = viewerCb.checked; updateQrPreviewOnly(false); };
-
-    const pickImgBtn = containerEl.querySelector('#qrPickImgBtn');
-    const imgFileInp = containerEl.querySelector('#qrImgFileInput');
-    if (pickImgBtn && imgFileInp) {
-      pickImgBtn.onclick = () => imgFileInp.click();
-      imgFileInp.onchange = async () => {
-        const file = imgFileInp.files && imgFileInp.files[0];
-        if (!file) return;
-        try {
-          const loaded = await loadFileAsOriginalImage(file);
-          q.imageUploading = true;
-          q.imageFile = { name: file.name, dataUrl: loaded.dataUrl, mime: loaded.mime, size: file.size, r2Url: '', r2Key: '', viewUrl: '' };
-          rerender();
-
-          const user = hostCallbacks.getCurrentUser();
-          const uid = (user && user.id) ? `${user.id}_qr` : 'qr_public';
-          const up = await window.SyncEngine.uploadAttachmentToR2({
-            id: U().generateId('qrimg'),
-            name: file.name,
-            mime: loaded.mime,
-            dataUrl: loaded.dataUrl
-          }, uid);
-
-          q.imageUploading = false;
-          if (up && up.uploaded && up.r2Url) {
-            const fullUrl = up.r2Url.startsWith('http') ? up.r2Url : `${window.location.origin}${up.r2Url}`;
-            const tParam = q.title.trim() ? `&title=${encodeURIComponent(q.title.trim())}` : '';
-            q.imageFile.r2Key = up.r2Key;
-            q.imageFile.r2Url = fullUrl;
-            q.imageFile.viewUrl = `${window.location.origin}/api/r2?key=${encodeURIComponent(up.r2Key)}&view=1${tParam}`;
-            await renderQrCardPng();
-            rerender();
-            hostCallbacks.showToast('Đã tải ảnh gốc lên kho riêng & tạo mã QR không quảng cáo!', 'success', 2800);
-          } else {
-            rerender();
-            hostCallbacks.showToast('Chưa kết nối được Cloudflare R2 — bạn có thể dán link ảnh trực tiếp bên dưới.', 'error', 4000);
-          }
-        } catch (err) {
-          q.imageUploading = false;
-          rerender();
-          hostCallbacks.showToast('Lỗi xử lý ảnh QR: ' + err.message, 'error', 3600);
-        }
-      };
-    }
-
-    const clrImgBtn = containerEl.querySelector('#qrClearImgBtn');
-    if (clrImgBtn) clrImgBtn.onclick = () => { q.imageFile = null; q.cardPngUrl = ''; rerender(); };
 
     containerEl.querySelectorAll('[data-qrcolor]').forEach((dot) => {
       dot.onclick = () => { q.fgColor = dot.dataset.qrcolor; rerender(); updateQrPreviewOnly(false); };
@@ -2735,6 +2904,9 @@ window.ExtendedTools = (() => {
         const f = logoInp.files && logoInp.files[0];
         if (!f) return;
         const loaded = await loadFileAsOriginalImage(f);
+        if (typeof hostCallbacks.playUploadAnimation === 'function') {
+          await hostCallbacks.playUploadAnimation(loaded.dataUrl, f.name, 1, 'Đã tải Logo chèn tâm mã QR thành công');
+        }
         q.customLogoUrl = loaded.dataUrl;
         rerender();
         updateQrPreviewOnly(false);
@@ -2746,8 +2918,23 @@ window.ExtendedTools = (() => {
     const buildBtn = containerEl.querySelector('#qrBuildBtn');
     if (buildBtn) {
       buildBtn.onclick = async () => {
-        await updateQrPreviewOnly(true);
-        if (q.cardPngUrl) hostCallbacks.showToast('Đã tạo mã QR sắc nét!', 'success', 1800);
+        const ok = await updateQrPreviewOnly(true);
+        if (!ok) return;
+        const payload = getActiveQrPayload();
+        if (payload && (q.mode === 'link' || q.mode === 'text') && typeof hostCallbacks.saveQrHistoryItem === 'function') {
+          await hostCallbacks.saveQrHistoryItem({
+            mode: q.mode,
+            payload,
+            title: (q.title || '').trim(),
+            subtitle: (q.subtitle || '').trim(),
+            fgColor: q.fgColor || '#0f172a',
+            useLogo: !!q.useLogo
+          });
+          refreshQrHistoryPanel();
+          hostCallbacks.showToast('Đã tạo mã QR & lưu vào lịch sử tài khoản!', 'success', 2200);
+        } else {
+          hostCallbacks.showToast('Đã tạo mã QR sắc nét!', 'success', 1800);
+        }
       };
     }
 
@@ -2763,6 +2950,8 @@ window.ExtendedTools = (() => {
       };
     }
 
+    bindQrHistoryEvents(containerEl.querySelector('#qrHistoryPanelSection'));
+
     if (getActiveQrPayload() && !q.cardPngUrl) {
       updateQrPreviewOnly(false);
     }
@@ -2775,6 +2964,7 @@ window.ExtendedTools = (() => {
   return {
     init,
     renderWorkspace,
+    refreshQrHistoryPanel,
     openZoomedA4Preview,
     getActiveSubTab: () => extState.subTab,
     generateQrMatrix

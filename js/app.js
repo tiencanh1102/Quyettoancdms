@@ -17,6 +17,7 @@
     activeTab: 'tab1',
     records: [],
     schedules: [],
+    qrHistory: [],
     lecturerTable: {
       columns: [...CFG.DEFAULT_LECTURER_COLUMNS],
       rows: []
@@ -753,6 +754,7 @@
 
     state.records = await DB.get('records', []);
     state.schedules = await DB.get('schedules', []);
+    state.qrHistory = await DB.get('qrHistory', []);
     state.audits = await DB.get('audits', []);
     state.tombstones = await DB.get('tombstones', []);
 
@@ -804,6 +806,7 @@
     await DB.set('users', state.users);
     await DB.set('records', state.records);
     await DB.set('schedules', state.schedules);
+    await DB.set('qrHistory', state.qrHistory);
     await DB.set('lecturerTable', state.lecturerTable);
     await DB.set('positionsConfig', state.positionsConfig);
     await DB.set('allowanceRules', state.allowanceRules);
@@ -842,6 +845,69 @@
     if (!state.currentUser) return [];
     const uid = state.currentUser.id;
     return state.schedules.filter((s) => s.ownerId === uid);
+  }
+
+  function getUserVisibleQrHistory() {
+    if (!state.currentUser) return [];
+    const uid = state.currentUser.id;
+    return (state.qrHistory || []).filter((q) => q && q.ownerId === uid && (q.mode === 'link' || q.mode === 'text'));
+  }
+
+  async function saveQrHistoryItem(entry) {
+    if (!state.currentUser || !entry) return null;
+    if (entry.mode !== 'link' && entry.mode !== 'text') return null;
+    const payload = String(entry.payload || '').trim();
+    if (!payload) return null;
+
+    const uid = state.currentUser.id;
+    const now = Date.now();
+    const title = String(entry.title || '').trim();
+    const subtitle = String(entry.subtitle || '').trim();
+
+    const existing = state.qrHistory.find((it) =>
+      it && it.ownerId === uid && it.mode === entry.mode && it.payload === payload && (it.title || '') === title
+    );
+
+    let saved;
+    if (existing) {
+      existing.subtitle = subtitle;
+      existing.fgColor = entry.fgColor || '#0f172a';
+      existing.useLogo = !!entry.useLogo;
+      existing.updatedAt = now;
+      state.qrHistory = [existing, ...state.qrHistory.filter((x) => x.id !== existing.id)];
+      saved = existing;
+    } else {
+      saved = {
+        id: U.generateId('qrh'),
+        ownerId: uid,
+        ownerName: state.currentUser.displayName,
+        mode: entry.mode,
+        payload,
+        title,
+        subtitle,
+        fgColor: entry.fgColor || '#0f172a',
+        useLogo: !!entry.useLogo,
+        createdAt: now,
+        updatedAt: now
+      };
+      state.qrHistory.unshift(saved);
+    }
+
+    await DB.set('qrHistory', state.qrHistory);
+    SYNC.markDirty();
+    await recordAudit('export', `Tạo mã QR (${entry.mode === 'link' ? 'Link' : 'Văn bản'}): ${title || payload.slice(0, 60)}`, { qrId: saved.id });
+    triggerImmediateSyncUp();
+    return saved;
+  }
+
+  async function deleteQrHistoryItem(id) {
+    if (!state.currentUser || !id) return;
+    const target = state.qrHistory.find((x) => x.id === id);
+    addTombstone('qr', id, target ? target.ownerId : state.currentUser.id);
+    state.qrHistory = state.qrHistory.filter((x) => x.id !== id);
+    await persistAll(true);
+    await recordAudit('delete', `Xoá mã QR lịch sử (${target?.title || target?.payload?.slice(0, 40) || id})`);
+    triggerImmediateSyncUp();
   }
 
   // ==================== AUDIT LOGGING ====================
@@ -971,6 +1037,14 @@
       schedulesChanged = (prevSchSig !== nextSchSig);
     }
 
+    let qrChanged = false;
+    if (Array.isArray(data.qrHistory)) {
+      const prevQrSig = JSON.stringify(state.qrHistory.map((x) => `${x.id}:${x.updatedAt}`));
+      state.qrHistory = mergeRecordsTwoWay(state.qrHistory, data.qrHistory, tombMap, 'qr');
+      const nextQrSig = JSON.stringify(state.qrHistory.map((x) => `${x.id}:${x.updatedAt}`));
+      qrChanged = (prevQrSig !== nextQrSig);
+    }
+
     if (data.lecturerTable && Array.isArray(data.lecturerTable.columns)) {
       const rTs = Number(data.lecturerTable.updatedAt) || 0;
       const lTs = Number(state.lecturerTable.updatedAt) || 0;
@@ -1055,6 +1129,8 @@
     if (state.currentUser) {
       if (state.activeTab === 'tab5' && (schedulesChanged || opts.isInitialPull)) {
         renderTab5Workspace();
+      } else if (state.activeTab === 'tab6' && (qrChanged || opts.isInitialPull)) {
+        if (EXT && typeof EXT.refreshQrHistoryPanel === 'function') EXT.refreshQrHistoryPanel();
       } else if (state.activeTab !== 'tab5' && state.activeTab !== 'tab6' && (recordsChanged || opts.isInitialPull)) {
         renderHistoryPanel(state.activeTab);
       }
@@ -1066,6 +1142,7 @@
     const isAdmin = isCurrentUserAdmin();
     const scopedRecords = isAdmin ? state.records : state.records.filter((r) => r.ownerId === uid);
     const scopedSchedules = isAdmin ? state.schedules : state.schedules.filter((s) => s.ownerId === uid);
+    const scopedQrHistory = isAdmin ? state.qrHistory : state.qrHistory.filter((q) => q.ownerId === uid);
 
     const lightRecords = scopedRecords.map((r) => ({
       ...r,
@@ -1083,6 +1160,7 @@
       users: state.users,
       records: lightRecords,
       schedules: scopedSchedules,
+      qrHistory: scopedQrHistory,
       tombstones: state.tombstones || [],
       lecturerTable: state.lecturerTable,
       positionsConfig: isAdmin ? state.positionsConfig : undefined,
@@ -1914,7 +1992,7 @@
 
   // ==================== V3.1 FULLSCREEN A4 VIEWER (2-ROW FIXED HEADER + 2-FINGER PINCH-ZOOM/PAN + CLICK-TO-SIGN) ====================
   // ==================== VIDEO-1 PARTICLE DISSOLVE UPLOAD ANIMATION ====================
-  function playUploadParticleAnimation(previewDataUrl, fileName, totalFiles = 1) {
+  function playUploadParticleAnimation(previewDataUrl, fileName, totalFiles = 1, doneLabel = 'Đính kèm tệp chứng từ thành công') {
     return new Promise((resolve) => {
       const root = document.getElementById('uploadFxRoot');
       if (!root) return resolve();
@@ -2085,7 +2163,7 @@
 
           if (!finished) {
             finished = true;
-            statusEl.textContent = 'Đính kèm tệp chứng từ thành công';
+            statusEl.textContent = doneLabel || 'Đính kèm tệp chứng từ thành công';
             statusEl.classList.add('done');
             setTimeout(() => {
               root.innerHTML = '';
@@ -5955,6 +6033,7 @@
             <option value="tab3">Tab 3: Công tác phí</option>
             <option value="tab4">Tab 4: Đề nghị tạm ứng</option>
             <option value="tab5">Tab 5: Lịch công tác</option>
+            <option value="tab6">Tab 6: Lịch sử mã QR</option>
             <option value="ALL">⚠️ TẤT CẢ DỮ LIỆU CÁC TAB</option>
           </select>
           <input type="password" inputmode="numeric" class="input-ctl" id="wipeAdminPin" placeholder="Nhập mật khẩu Quản trị viên..." />
@@ -6493,10 +6572,13 @@
             state.records = [];
             state.schedules = [];
             state.schedRows = [];
+            state.qrHistory = [];
             await DB.clearAllBlobs();
           } else if (target === 'tab5') {
             state.schedules = [];
             state.schedRows = [];
+          } else if (target === 'tab6') {
+            state.qrHistory = [];
           } else {
             state.records = state.records.filter((r) => r.tabId !== target);
           }
@@ -6645,7 +6727,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.8.1').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.8.2').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
@@ -6668,7 +6750,12 @@
         getAdminLogo: () => {
           const adm = state.users.find((x) => x.role === 'admin');
           return (adm && adm.logo) || './assets/icon.svg';
-        }
+        },
+        playUploadAnimation: playUploadParticleAnimation,
+        showConfirmDelete,
+        getQrHistory: getUserVisibleQrHistory,
+        saveQrHistoryItem,
+        deleteQrHistoryItem
       });
     }
     bindGlobalEvents();
