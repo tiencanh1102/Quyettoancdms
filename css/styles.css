@@ -3170,68 +3170,289 @@ body.dark-mode .post-export-choice-title { color: #6ee7b7; }
   align-items: center;
 }
 
+/* ==================== V3.8.1: TYPOGRAPHY TIẾNG VIỆT ĐẸP + HIỆU ỨNG NỀN LIQUID GLASS + TAB 6 GỌN NHƯ TAB 1 ==================== */
+html, body {
+  font-family: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.01em;
+}
 
-/* ==================== V3.8: TAB 6 (CHỨC NĂNG MỞ RỘNG — CCCD, BẰNG CẤP, MÃ QR) ==================== */
+body {
+  position: relative;
+  background: linear-gradient(135deg, #e0f0ff 0%, #eef5ff 42%, #e9eeff 75%, #e6faf4 100%);
+}
+body.dark-mode {
+  background: linear-gradient(135deg, #070d1a 0%, #0d182e 48%, #0c1326 80%, #091d1d 100%);
+}
+
+/* Hiệu ứng nền Liquid Glass phát sáng mềm chuyển động êm ái phía sau các thẻ kính mờ */
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(88px);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.42;
+  will-change: transform;
+}
+body::before {
+  width: 520px;
+  height: 520px;
+  top: -140px;
+  left: -120px;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.72), rgba(59, 130, 246, 0.25) 60%, transparent 75%);
+  animation: ambientFloatA 18s ease-in-out infinite alternate;
+}
+body::after {
+  width: 560px;
+  height: 560px;
+  bottom: -160px;
+  right: -120px;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.52), rgba(99, 102, 241, 0.28) 58%, transparent 75%);
+  animation: ambientFloatB 22s ease-in-out infinite alternate;
+}
+body.dark-mode::before { opacity: 0.24; }
+body.dark-mode::after { opacity: 0.22; }
+
+@keyframes ambientFloatA {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(60px, 45px, 0) scale(1.12); }
+}
+@keyframes ambientFloatB {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-55px, -40px, 0) scale(1.1); }
+}
+
+#appShell, #loginScreen {
+  position: relative;
+  z-index: 1;
+}
+
+.card-title {
+  letter-spacing: -0.02em;
+}
+.ext-gradient-title {
+  background: linear-gradient(135deg, #1d4ed8 0%, #0284c7 52%, #059669 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+body.dark-mode .ext-gradient-title {
+  background: linear-gradient(135deg, #93c5fd 0%, #38bdf8 52%, #34d399 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 .side-tab-btn[data-color="emerald"] { background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(167, 243, 208, 0.34)); }
 .side-tab-btn[data-color="emerald"].active { background: linear-gradient(135deg, #10b981, #059669); color: #fff; border-color: #6ee7b7; }
 .mob-tab-btn[data-color="emerald"] { background: rgba(16, 185, 129, 0.16); }
 .mob-tab-btn[data-color="emerald"].active { background: linear-gradient(135deg, #10b981, #059669); color: #fff; }
 
-.ext-workspace-card {
-  max-width: 1440px;
-  margin: 0 auto;
+.ext-hero-card {
+  position: relative;
 }
 .ext-section-note {
-  font-size: 13.2px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.55;
   color: var(--text-muted);
-  background: rgba(37, 99, 235, 0.06);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.08), rgba(16, 185, 129, 0.07));
   border: 1px solid rgba(37, 99, 235, 0.2);
-  border-radius: 13px;
+  border-radius: 14px;
   padding: 10px 13px;
   margin-bottom: 13px;
 }
-.ext-split-layout {
-  display: grid;
-  grid-template-columns: minmax(340px, 1.05fr) minmax(320px, 0.95fr);
-  gap: 18px;
-  align-items: start;
+
+/* Thẻ nhập liệu CCCD 2 mặt cực gọn (1 hàng / mặt, ảnh thu nhỏ 84x54px — không tạo ảnh to gây nhầm) */
+.ext-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 15px;
+  background: var(--glass-strong);
+  border: 1.5px dashed var(--input-border);
+  margin-bottom: 10px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
-.ext-ctrl-col { min-width: 0; }
-.ext-preview-col {
+.ext-compact-row:hover {
+  border-color: rgba(37, 99, 235, 0.5);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.09);
+}
+.ext-compact-row.has-img {
+  border-style: solid;
+  border-color: rgba(16, 185, 129, 0.5);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(236, 253, 245, 0.72));
+}
+body.dark-mode .ext-compact-row.has-img {
+  background: linear-gradient(135deg, rgba(17, 26, 48, 0.92), rgba(6, 78, 59, 0.26));
+}
+.ext-compact-row.is-dragover,
+.ext-upload-dropzone.is-dragover {
+  border-color: var(--primary);
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.ext-mini-thumb {
+  width: 84px;
+  height: 54px;
+  border-radius: 9px;
+  background: rgba(148, 163, 184, 0.15);
+  border: 1px solid var(--input-border);
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.ext-mini-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ext-mini-thumb-ico {
+  color: var(--primary);
+  opacity: 0.7;
+  display: inline-flex;
+}
+.ext-compact-meta {
+  flex: 1;
   min-width: 0;
+}
+.ext-compact-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+.ext-compact-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 2px 0 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ext-compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+.ext-badge-ok {
+  font-size: 11px;
+  font-weight: 700;
+  color: #059669;
+  background: rgba(16, 185, 129, 0.14);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.ext-badge-wait {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: rgba(148, 163, 184, 0.16);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* Dropzone Bằng cấp */
+.ext-upload-dropzone {
+  padding: 28px 18px;
+  border-radius: 16px;
+  border: 2px dashed rgba(37, 99, 235, 0.38);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.05), rgba(16, 185, 129, 0.05));
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 14px;
-  border-radius: 18px;
-  background: rgba(148, 163, 184, 0.18);
-  border: 1px solid var(--input-border);
-}
-.ext-preview-title {
-  width: 100%;
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--text-main);
-  margin-bottom: 12px;
+  justify-content: center;
+  gap: 7px;
   text-align: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.ext-upload-dropzone:hover {
+  border-color: var(--primary);
+  background: rgba(37, 99, 235, 0.1);
+  transform: translateY(-1px);
+}
+.ext-drop-icon-circle {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.18), rgba(16, 185, 129, 0.2));
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ext-drop-icon-circle svg {
+  width: 26px;
+  height: 26px;
 }
 
-/* Tỉ lệ tờ A4 xem trước chuẩn tuyệt đối */
+/* Khung kéo 4 góc siêu mượt */
+.ext-corner-hint {
+  font-size: 12.2px;
+  color: var(--text-muted);
+  text-align: center;
+  margin-bottom: 7px;
+}
+.ext-corner-stage {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.08);
+  border-radius: 14px;
+  padding: 8px;
+  border: 1px solid var(--input-border);
+}
+.ext-corner-canvas {
+  border-radius: 8px;
+  touch-action: none;
+  cursor: crosshair;
+  display: block;
+  max-width: 100%;
+}
+
+/* Khung xem trước A4 gọn đẹp ở cột phải (bấm để zoom) */
+.ext-right-preview-scroll {
+  justify-content: flex-start;
+  align-items: center;
+  padding: 16px !important;
+}
 .ext-a4-paper {
   position: relative;
   width: 100%;
   background: #ffffff;
-  border-radius: 6px;
+  border-radius: 8px;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
   overflow: hidden;
+  cursor: zoom-in;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  flex-shrink: 0;
+}
+.ext-a4-paper:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 40px rgba(37, 99, 235, 0.22);
 }
 .ext-a4-paper.portrait {
-  max-width: 420px;
+  max-width: 390px;
   aspect-ratio: 210 / 297;
 }
 .ext-a4-paper.landscape {
-  max-width: 560px;
+  max-width: 540px;
   aspect-ratio: 297 / 210;
 }
 .ext-a4-slot {
@@ -3263,137 +3484,22 @@ body.dark-mode .post-export-choice-title { color: #6ee7b7; }
   z-index: 1;
 }
 .ext-slot-empty-lbl {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: #94a3b8;
   text-align: center;
   line-height: 1.45;
   padding: 8px;
 }
-
-/* Upload cards CCCD */
-.ext-cccd-upload-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.ext-upload-card {
-  padding: 11px;
-  border-radius: 15px;
-  background: var(--glass-strong);
-  border: 1.5px dashed var(--input-border);
-  transition: border-color 0.18s ease, background 0.18s ease;
-}
-.ext-upload-card.has-img {
-  border-style: solid;
-  border-color: rgba(16, 185, 129, 0.48);
-}
-.ext-upload-card.is-dragover,
-.ext-upload-dropzone.is-dragover {
-  border-color: var(--primary);
-  background: rgba(37, 99, 235, 0.1);
-}
-.ext-upload-card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  margin-bottom: 8px;
-}
-.ext-badge-ok {
-  font-size: 11px;
-  font-weight: 800;
-  color: #059669;
-  background: rgba(16, 185, 129, 0.14);
-  padding: 2px 7px;
-  border-radius: 999px;
-}
-.ext-cccd-thumb-box {
-  width: 100%;
-  aspect-ratio: 103.29 / 66.5;
-  border-radius: 10px;
-  background: rgba(148, 163, 184, 0.14);
-  border: 1px solid var(--input-border);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  cursor: pointer;
-  margin-bottom: 8px;
-}
-.ext-cccd-thumb-box img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
-}
-.ext-drop-placeholder {
-  text-align: center;
-  font-size: 22px;
-  color: var(--text-muted);
-  padding: 10px;
-}
-.ext-drop-placeholder span {
-  display: block;
-  font-size: 11.5px;
+.ext-preview-caption {
+  margin-top: 10px;
+  font-size: 12px;
   font-weight: 600;
-  margin-top: 3px;
-}
-.ext-upload-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  justify-content: center;
-}
-
-/* Dropzone Bằng cấp */
-.ext-upload-dropzone {
-  padding: 34px 18px;
-  border-radius: 16px;
-  border: 2px dashed rgba(37, 99, 235, 0.4);
-  background: rgba(37, 99, 235, 0.05);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-.ext-upload-dropzone:hover {
-  border-color: var(--primary);
-  background: rgba(37, 99, 235, 0.1);
-}
-
-/* Corner Editor Canvas Stage */
-.ext-corner-hint {
-  font-size: 12.2px;
   color: var(--text-muted);
   text-align: center;
-  margin-bottom: 8px;
-}
-.ext-corner-stage {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(15, 23, 42, 0.08);
-  border-radius: 14px;
-  padding: 8px;
-  border: 1px solid var(--input-border);
-}
-.ext-corner-canvas {
-  border-radius: 8px;
-  touch-action: none;
-  cursor: crosshair;
-  display: block;
-  max-width: 100%;
 }
 
-/* Options & Export Bars */
+/* Options & Export */
 .ext-options-box {
   padding: 11px 13px;
   border-radius: 14px;
@@ -3407,16 +3513,16 @@ body.dark-mode .post-export-choice-title { color: #6ee7b7; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13px;
+  font-size: 12.8px;
   font-weight: 700;
   margin-bottom: 8px;
 }
 .ext-opt-checks {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 14px;
+  gap: 9px 14px;
   align-items: center;
-  font-size: 12.8px;
+  font-size: 12.6px;
   font-weight: 600;
 }
 .ext-opt-checks label {
@@ -3428,15 +3534,18 @@ body.dark-mode .post-export-choice-title { color: #6ee7b7; }
 .ext-export-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   justify-content: flex-end;
 }
 .ext-export-bar .btn:disabled {
   opacity: 0.48;
   pointer-events: none;
 }
+.ext-mob-zoom-btn {
+  display: none;
+}
 
-/* QR Tab Styles */
+/* QR Styles */
 .ext-color-dot {
   width: 26px;
   height: 26px;
@@ -3472,22 +3581,24 @@ body.dark-mode .post-export-choice-title { color: #6ee7b7; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 300px;
+  min-height: 280px;
 }
 .ext-qr-preview-img {
   width: 100%;
-  max-width: 380px;
+  max-width: 360px;
   height: auto;
   border-radius: 14px;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
   background: #ffffff;
   display: block;
+  cursor: zoom-in;
 }
 
-@media (max-width: 960px) {
-  .ext-split-layout { grid-template-columns: 1fr; }
+@media (max-width: 1120px) {
+  .ext-mob-zoom-btn { display: inline-flex; }
 }
 @media (max-width: 640px) {
-  .ext-cccd-upload-grid { grid-template-columns: 1fr; }
+  .ext-compact-row { flex-direction: column; align-items: stretch; }
+  .ext-mini-thumb { width: 100%; height: 86px; }
   .mobile-bottom-bar .mob-tab-btn { font-size: 9px; padding: 5px 1px; }
 }
