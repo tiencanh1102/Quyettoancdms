@@ -42,7 +42,7 @@ export async function onRequestOptions() {
 export async function onRequestGet({ env }) {
   const configured = !!getTargetUrl(env);
   return new Response(
-    JSON.stringify({ ok: true, configured, version: '3.8.1' }),
+    JSON.stringify({ ok: true, configured, version: '3.8.2' }),
     {
       status: 200,
       headers: {
