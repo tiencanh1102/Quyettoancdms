@@ -2284,13 +2284,15 @@
       fab.classList.add('hidden');
       renderTab5Workspace();
     } else if (state.activeTab === 'tab6') {
-      document.body.classList.remove('split-locked-view');
-      fab.classList.add('hidden');
+      document.body.classList.add('split-locked-view');
+      fab.textContent = '👁 Xem biểu mẫu';
+      fab.classList.remove('hidden');
       if (EXT && typeof EXT.renderWorkspace === 'function') {
         EXT.renderWorkspace(document.getElementById('mainWorkspace'));
       }
     } else {
       document.body.classList.add('split-locked-view');
+      fab.textContent = '✍️ Xem và Ký';
       fab.classList.remove('hidden');
       renderFormTabWorkspace(state.activeTab);
     }
@@ -6619,7 +6621,13 @@
     }, { passive: true });
 
     document.getElementById('mobilePreviewFab').onclick = () => {
-      if (state.activeTab === 'tab5' || state.activeTab === 'tab6') return;
+      if (state.activeTab === 'tab5') return;
+      if (state.activeTab === 'tab6') {
+        if (EXT && typeof EXT.openZoomedA4Preview === 'function') {
+          EXT.openZoomedA4Preview(EXT.getActiveSubTab());
+        }
+        return;
+      }
       openFullA4ViewerModal(state.activeTab);
     };
 
@@ -6637,7 +6645,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.8.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.8.1').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
@@ -6653,6 +6661,9 @@
         showToast,
         openModal,
         closeModal,
+        openScaledA4Modal,
+        bindSplitResizer,
+        getSplitLeftPct: () => state.splitLeftPct,
         getCurrentUser: () => state.currentUser,
         getAdminLogo: () => {
           const adm = state.users.find((x) => x.role === 'admin');
