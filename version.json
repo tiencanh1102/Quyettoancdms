@@ -1,5 +1,5 @@
 {
-  "version": "3.9.0",
+  "version": "3.9.1",
   "buildDate": "2026-12-29",
-  "notes": "V3.9.0: Bổ sung mục Tạo chứng chỉ (Chứng chỉ chiêu sinh / Chứng nhận) trong Tab 6 Chức năng mở rộng — hỗ trợ 1 chứng chỉ/trang (canh giữa) hoặc 2 chứng chỉ/trang (chia đôi A4 chuẩn); chọn đơn vị tự nạp Chữ ký & Con dấu đỏ đã lưu và đồng bộ lên máy chủ; nhập danh sách học viên từ Excel (.xlsx/.csv) tự nhận diện & chuyển chuẩn Unicode/VNI/TCVN3 (.VnTime, .VnCommercial Script); 4 font chữ tên học viên; ghim mặc định ngày cấp; đóng dấu đỏ đè 1/3 chữ ký có độ lệch nhẹ tự nhiên khác nhau giữa các bản chuẩn phong cách văn thư, xuất PDF hàng loạt giữ nguyên 100% màu sắc con dấu và chữ ký."
+  "notes": "V3.9.1 (Hotfix + Nâng cấp): Sửa triệt để lỗi không hiển thị đúng font chữ (.VnCommercial Script, .VnTime, Arial, Times New Roman) trong mục Tạo chứng chỉ do lỗi dấu ngoặc kép bên trong thuộc tính style HTML và lỗi chưa nạp font trước khi vẽ Canvas PDF; bổ sung Thanh định dạng chữ kiểu Microsoft Word (Font chữ, Cỡ chữ pt, Đậm B, Nghiêng I, Gạch chân U, IN HOA AA, Màu chữ, Căn lề, Áp dụng cho tất cả) cho toàn bộ 9 thành phần chữ trong biểu mẫu (bấm trực tiếp vào từng dòng trên A4 để chỉnh); hỗ trợ tải thêm file font .ttf/.otf/.woff2 từ máy tính (lưu IndexedDB, tự nhận diện font TCVN3 .Vn*) và tự động nhận diện font .Vn* gốc cài sẵn trên Windows."
 }
