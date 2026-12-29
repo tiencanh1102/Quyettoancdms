@@ -6757,7 +6757,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.9.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.9.1').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
