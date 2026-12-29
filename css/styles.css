@@ -3603,13 +3603,234 @@ body.dark-mode .ext-compact-row.has-img {
   .mobile-bottom-bar .mob-tab-btn { font-size: 9px; padding: 5px 1px; }
 }
 
-
-/* ==================== V3.9: TẠO CHỨNG CHỈ CHIÊU SINH (1 HOẶC 2 CHỨNG CHỈ / TRANG A4 + DẤU ĐỎ ĐÈ 1/3 CHỮ KÝ) ==================== */
+/* ==================== V3.9.1: TẠO CHỨNG CHỈ + THANH ĐỊNH DẠNG CHỮ KIỂU MICROSOFT WORD ==================== */
 .ext-subtab-seg {
   display: flex;
   flex-wrap: wrap;
   gap: 3px;
 }
+
+/* Word-style formatting ribbon inside Certificate Builder */
+.cert-word-toolbar {
+  padding: 11px 12px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(239, 246, 255, 0.85));
+  border: 1.5px solid rgba(37, 99, 235, 0.3);
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.08);
+  margin-bottom: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+body.dark-mode .cert-word-toolbar {
+  background: linear-gradient(135deg, rgba(17, 26, 48, 0.94), rgba(30, 58, 138, 0.25));
+  border-color: rgba(96, 165, 250, 0.32);
+}
+.cert-wt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+}
+.cert-wt-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.cert-wt-chip {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--input-border);
+  background: var(--glass-strong);
+  color: var(--text-main);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cert-wt-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.cert-wt-chip.active {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
+}
+.cert-wt-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px;
+  gap: 7px;
+  align-items: center;
+}
+.cert-wt-font-sel {
+  padding: 7px 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cert-wt-size-box {
+  display: flex;
+  align-items: center;
+  border: 1.5px solid var(--input-border);
+  border-radius: 10px;
+  background: var(--input-bg);
+  overflow: hidden;
+  height: 36px;
+}
+.cert-wt-step {
+  width: 26px;
+  height: 100%;
+  border: none;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-main);
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.cert-wt-step:hover {
+  background: rgba(37, 99, 235, 0.18);
+  color: var(--primary);
+}
+.cert-wt-size-box input {
+  width: 46px;
+  min-width: 0;
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  outline: none;
+  padding: 0 2px;
+}
+.cert-wt-pt {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding-right: 4px;
+}
+.cert-wt-row2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.cert-wt-btngrp {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(148, 163, 184, 0.16);
+}
+.cert-wt-tog {
+  width: 30px;
+  height: 28px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.14s ease;
+}
+.cert-wt-tog:hover {
+  background: rgba(37, 99, 235, 0.14);
+}
+.cert-wt-tog.active {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 2px 7px rgba(37, 99, 235, 0.3);
+}
+.cert-wt-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cert-wt-colors input[type="color"] {
+  width: 28px;
+  height: 26px;
+  padding: 1px;
+  border-radius: 7px;
+  border: 1.5px solid var(--input-border);
+  background: transparent;
+  cursor: pointer;
+}
+.cert-wt-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  padding: 0;
+}
+.cert-wt-swatch.active {
+  transform: scale(1.22);
+  box-shadow: 0 0 0 2.5px rgba(37, 99, 235, 0.55);
+}
+.cert-wt-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+.cert-wt-warn {
+  font-size: 11.5px;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 9px;
+  padding: 5px 9px;
+  line-height: 1.38;
+}
+body.dark-mode .cert-wt-warn { color: #fcd34d; }
+.cert-style-link-btn {
+  border: 1px solid rgba(37, 99, 235, 0.28);
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--primary);
+  border-radius: 7px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cert-style-link-btn:hover {
+  background: rgba(37, 99, 235, 0.18);
+}
+body.dark-mode .cert-style-link-btn { color: #93c5fd; }
+
+/* Clickable editable highlight directly on the A4 preview */
+.cert-editable {
+  cursor: pointer;
+  border-radius: 4px;
+  transition: outline-color 0.14s ease, background 0.14s ease;
+  outline: 1.5px dashed transparent;
+  outline-offset: 2px;
+}
+.cert-editable:hover {
+  outline-color: rgba(37, 99, 235, 0.48);
+  background: rgba(37, 99, 235, 0.04);
+}
+.cert-editable.is-selected-block {
+  outline: 2px dashed rgba(37, 99, 235, 0.85);
+  background: rgba(37, 99, 235, 0.06);
+}
+
 .cert-assets-box {
   padding: 11px 12px;
   border-radius: 15px;
@@ -3681,7 +3902,7 @@ body.dark-mode .ext-compact-row.has-img {
   flex-shrink: 0;
 }
 
-/* Exact A4 Certificate Template (210 x 297 mm, matching Ví dụ biểu mẫu 1 & 2 chứng chỉ.doc) */
+/* Exact A4 Certificate Template — font/size/weight/italic/underline/color/align are controlled by inline styles */
 .a4-page.cert-a4-page {
   width: 210mm;
   height: 297mm;
@@ -3689,7 +3910,6 @@ body.dark-mode .ext-compact-row.has-img {
   padding: 0;
   background: #ffffff;
   color: #2F5496;
-  font-family: Arial, "Be Vietnam Pro", Helvetica, sans-serif;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -3729,54 +3949,38 @@ body.dark-mode .ext-compact-row.has-img {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
+  align-items: stretch;
 }
 .cert-org-block {
   margin-bottom: 5.5mm;
 }
 .cert-org-line {
-  font-family: Arial, "Be Vietnam Pro", sans-serif;
-  font-size: 13.5pt;
-  font-weight: 700;
   line-height: 1.32;
-  color: #2F5496;
-  text-transform: uppercase;
 }
 .cert-main-heading {
-  font-family: Arial, "Be Vietnam Pro", sans-serif;
-  font-size: 24pt;
-  font-weight: 700;
-  line-height: 1.2;
-  color: #2F5496;
-  text-transform: uppercase;
-  margin-bottom: 4mm;
-  letter-spacing: 0.5px;
-}
-.cert-student-name {
-  color: #2F5496;
   line-height: 1.24;
+  margin-bottom: 4mm;
+  letter-spacing: 0.3px;
+}
+.cert-student-row {
+  line-height: 1.26;
   margin-bottom: 4mm;
   max-width: 100%;
   word-break: break-word;
 }
+.cert-prefix-span,
+.cert-student-name {
+  display: inline;
+  vertical-align: baseline;
+}
 .cert-lead-line {
-  font-family: Arial, "Be Vietnam Pro", sans-serif;
-  font-size: 14pt;
-  font-weight: 700;
-  color: #111111;
   line-height: 1.35;
-  margin-bottom: 2.5mm;
+  margin-bottom: 2.6mm;
 }
 .cert-course-block {
   margin-bottom: 5.5mm;
-  max-width: 174mm;
 }
 .cert-course-line {
-  font-family: Arial, "Be Vietnam Pro", sans-serif;
-  font-size: 14pt;
-  font-weight: 700;
-  color: #2F5496;
   line-height: 1.36;
 }
 .cert-sign-zone-wrap {
@@ -3789,28 +3993,19 @@ body.dark-mode .ext-compact-row.has-img {
   width: 96mm;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
+  align-items: stretch;
 }
 .cert-date-text {
-  font-family: Arial, "Be Vietnam Pro", sans-serif;
-  font-size: 12pt;
-  font-weight: 700;
-  font-style: italic;
-  color: #2F5496;
-  line-height: 1.4;
+  line-height: 1.42;
 }
 .cert-signer-title {
-  font-family: Arial, "Be Vietnam Pro", sans-serif;
-  font-size: 12.5pt;
-  font-weight: 700;
-  color: #2F5496;
   line-height: 1.4;
 }
 .cert-sig-stamp-stage {
   position: relative;
   width: 78mm;
   height: 26mm;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3838,15 +4033,11 @@ body.dark-mode .ext-compact-row.has-img {
   z-index: 2;
 }
 .cert-signer-name {
-  font-family: Arial, "Be Vietnam Pro", sans-serif;
-  font-size: 12.5pt;
-  font-weight: 700;
-  color: #2F5496;
-  text-transform: uppercase;
   line-height: 1.35;
 }
 
 @media (max-width: 640px) {
   .cert-assets-grid { grid-template-columns: 1fr; }
   .cert-date-grid { grid-template-columns: 1fr 1fr; }
+  .cert-wt-controls { grid-template-columns: 1fr; }
 }
