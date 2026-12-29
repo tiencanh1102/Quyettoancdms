@@ -1,5 +1,5 @@
 {
-  "version": "3.8.2",
+  "version": "3.9.0",
   "buildDate": "2026-12-29",
-  "notes": "V3.8.2: Bổ sung hiệu ứng tải lên hạt hoà tan đồng bộ cho toàn bộ mục Chức năng mở rộng (CCCD, Bằng cấp, Logo QR); nâng cấp mạnh thuật toán tự nhận diện 4 cạnh CCCD (đa chiến lược + khớp thẳng 4 cạnh IRLS + lớp bảo vệ chống cắt phạm chữ bên trong thẻ); bổ sung lưu & đồng bộ Lịch sử tạo mã QR riêng theo từng tài khoản (Link & Văn bản); loại bỏ mục QR từ hình ảnh cần R2 để tránh lỗi khi chưa cấu hình R2."
+  "notes": "V3.9.0: Bổ sung mục Tạo chứng chỉ (Chứng chỉ chiêu sinh / Chứng nhận) trong Tab 6 Chức năng mở rộng — hỗ trợ 1 chứng chỉ/trang (canh giữa) hoặc 2 chứng chỉ/trang (chia đôi A4 chuẩn); chọn đơn vị tự nạp Chữ ký & Con dấu đỏ đã lưu và đồng bộ lên máy chủ; nhập danh sách học viên từ Excel (.xlsx/.csv) tự nhận diện & chuyển chuẩn Unicode/VNI/TCVN3 (.VnTime, .VnCommercial Script); 4 font chữ tên học viên; ghim mặc định ngày cấp; đóng dấu đỏ đè 1/3 chữ ký có độ lệch nhẹ tự nhiên khác nhau giữa các bản chuẩn phong cách văn thư, xuất PDF hàng loạt giữ nguyên 100% màu sắc con dấu và chữ ký."
 }
