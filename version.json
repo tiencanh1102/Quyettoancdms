@@ -1,5 +1,5 @@
 {
-  "version": "3.9.5",
+  "version": "3.9.7",
   "buildDate": "2026-12-31",
-  "notes": "V3.9.5: Căn chỉnh mặc định vị trí con dấu đỏ chuẩn quy định văn thư (chùm lên 1/3 chữ ký phía bên trái: Trái/Phải -21,0 mm, Lên/Xuống -2,5 mm, Cỡ 36 mm — tự động nâng cấp từ mốc mặc định cũ -11/0); nâng cấp thuật toán ngẫu nhiên con dấu liền kề đảm bảo 2 chứng chỉ liên tiếp luôn khác nhau tự nhiên (kết hợp đổi ngẫu nhiên mẫu con dấu/chữ ký + dịch trái/phải ~±1 mm + lên/xuống ~±0,7 mm + xoay nhẹ theo/ngược chiều kim đồng hồ ~0,4–1,1 mm ở viền dấu + độ đậm mực), đồng bộ 1-1 giữa bản xem trước A4 và file PDF xuất hàng loạt."
+  "notes": "V3.9.7: Mở rộng bộ khung viền chứng chỉ từ 10 lên 15 mẫu vector sắc nét (bổ sung 5 mẫu mới theo phong cách bạn yêu cầu: 11. Góc Vàng Đa Giác, 12. Đa Góc Đỏ Vàng, 13. Đan Dây Art Deco, 14. Đa Tầng Hình Học, 15. Art Deco Hoàng Gia), đồng thời căn khép kín tuyệt đối 4 cạnh cho mẫu 04. Hồi Văn Truyền Thống và nâng cấp lưới chọn khung 3 cột gọn cuộn mượt — khớp 1-1 cả trên bản xem trước A4 lẫn file PDF 240 DPI."
 }

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'qtdt-cache-';
-const APP_VERSION = '3.9.5';
+const APP_VERSION = '3.9.7';
 const CACHE_NAME = `${CACHE_PREFIX}${APP_VERSION}`;
 
 const CORE_ASSETS = [
@@ -7,17 +7,17 @@ const CORE_ASSETS = [
   './index.html',
   './manifest.json',
   './assets/icon.svg',
-  './css/styles.css?v=3.9.5',
-  './js/config.js?v=3.9.5',
-  './js/utils.js?v=3.9.5',
-  './js/db.js?v=3.9.5',
-  './js/sync.js?v=3.9.5',
-  './js/templates.js?v=3.9.5',
-  './js/exporter.js?v=3.9.5',
-  './js/schedule.js?v=3.9.5',
-  './js/certificate.js?v=3.9.5',
-  './js/extended.js?v=3.9.5',
-  './js/app.js?v=3.9.5'
+  './css/styles.css?v=3.9.7',
+  './js/config.js?v=3.9.7',
+  './js/utils.js?v=3.9.7',
+  './js/db.js?v=3.9.7',
+  './js/sync.js?v=3.9.7',
+  './js/templates.js?v=3.9.7',
+  './js/exporter.js?v=3.9.7',
+  './js/schedule.js?v=3.9.7',
+  './js/certificate.js?v=3.9.7',
+  './js/extended.js?v=3.9.7',
+  './js/app.js?v=3.9.7'
 ];
 
 self.addEventListener('install', (event) => {
