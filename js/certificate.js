@@ -385,6 +385,38 @@ window.CertificateBuilder = (() => {
     return true;
   }
 
+  const _fontLoadPromises = new Map();
+  function preloadSingleFontById(fontId) {
+    if (!document.fonts || !document.fonts.load) return Promise.resolve(false);
+    const fObj = getFontOptionById(fontId);
+    const target = fObj.isCustom ? fObj.familyRaw : (fObj.loadName || '');
+    if (!target) return Promise.resolve(false);
+    if (document.fonts.check && document.fonts.check(`400 28px '${target}'`)) return Promise.resolve(false);
+    if (_fontLoadPromises.has(target)) return _fontLoadPromises.get(target);
+    const tasks = [document.fonts.load(`400 28px '${target}'`).catch(() => null)];
+    if (!fObj.singleWeight400) {
+      tasks.push(document.fonts.load(`700 28px '${target}'`).catch(() => null));
+    }
+    const p = Promise.race([
+      Promise.allSettled(tasks).then(() => true),
+      new Promise((res) => setTimeout(() => res(false), 3000))
+    ]);
+    _fontLoadPromises.set(target, p);
+    return p;
+  }
+
+  function getEffectiveStyleForBlock(blockKey) {
+    const base = certState.styles[blockKey] || DEFAULT_BLOCK_STYLES.student;
+    const hp = certState.hoverFontPreview;
+    if (!hp || !hp.fontId) return base;
+    const applies = (hp.blockKey === blockKey)
+      || (hp.blockKey === 'student' && blockKey === 'prefix' && certState.syncPrefixWithStudent);
+    if (!applies) return base;
+    const fObj = getFontOptionById(hp.fontId);
+    const nextBold = (fObj.singleWeight400 || hp.fontId === 'vn_script_local') ? false : base.bold;
+    return { ...base, fontId: hp.fontId, bold: nextBold };
+  }
+
   // ==================== STATE & DEFAULT DATE PIN ====================
   function loadPinnedDate() {
     try {
@@ -444,6 +476,13 @@ window.CertificateBuilder = (() => {
     signerTitle: DEFAULT_UNIT_META.CDMS.signerTitle,
     signerName: DEFAULT_UNIT_META.CDMS.signerName,
     stampDiameterMm: 36,
+    stampOffsetXMm: -11,
+    stampOffsetYMm: 0,
+    sigRandomCount: 0,      // 0 = Ngẫu nhiên tất cả mẫu có sẵn; 1 = Cố định 1 mẫu; 2..10 = Ngẫu nhiên K mẫu
+    stampRandomCount: 0,    // 0 = Ngẫu nhiên tất cả mẫu có sẵn; 1 = Cố định 1 mẫu; 2..10 = Ngẫu nhiên K mẫu
+    fixedSigIdx: 0,
+    fixedStampIdx: 0,
+    hoverFontPreview: null, // { blockKey, fontId } khi di chuột trên danh sách font
     stampSeed: Math.floor(Date.now() % 100000),
     previewPageIdx: 0,
     unitHydrated: false
@@ -454,23 +493,47 @@ window.CertificateBuilder = (() => {
     openScaledA4Modal: null,
     playUploadAnimation: async () => {},
     getCertAssets: () => ({}),
-    saveCertUnitAssets: async () => {}
+    saveCertUnitAssets: async () => {},
+    getPositionsConfig: () => ({}),
+    openPositionsSettings: () => {}
   };
 
   function U() { return window.AppUtils; }
 
-  // ==================== ĐỌC & LƯU TÀI NGUYÊN THEO TỪNG ĐƠN VỊ ====================
+  // ==================== ĐỌC & LƯU TÀI NGUYÊN THEO TỪNG ĐƠN VỊ (TỐI ĐA 10 CHỮ KÝ & 10 CON DẤU) ====================
+  function normalizeAssetArray(arr, singleLegacy) {
+    if (Array.isArray(arr)) {
+      const cleaned = arr.filter((x) => typeof x === 'string' && x.length > 0).slice(0, 10);
+      if (cleaned.length > 0) return cleaned;
+    }
+    if (typeof singleLegacy === 'string' && singleLegacy.length > 0) return [singleLegacy];
+    return [];
+  }
+
   function getUnitSavedAsset(unitKey) {
     const all = (hostCallbacks.getCertAssets && hostCallbacks.getCertAssets()) || {};
+    const posAll = (hostCallbacks.getPositionsConfig && hostCallbacks.getPositionsConfig()) || {};
+    const posUnit = (unitKey === 'CDMS' || unitKey === 'AMSCT') ? (posAll[unitKey] || {}) : {};
     const def = DEFAULT_UNIT_META[unitKey] || DEFAULT_UNIT_META.CDMS;
     const saved = all[unitKey] || {};
+    const signatures = normalizeAssetArray(saved.signatures, saved.signature);
+    const stamps = normalizeAssetArray(saved.stamps, saved.stamp);
+    const fallbackSigner = (posUnit.director || '').trim() || def.signerName;
+    const resolvedSigner = (saved.signerName !== undefined && String(saved.signerName).trim() !== '')
+      ? saved.signerName
+      : fallbackSigner;
     return {
       unitLine1: saved.unitLine1 !== undefined ? saved.unitLine1 : def.unitLine1,
       unitLine2: saved.unitLine2 !== undefined ? saved.unitLine2 : def.unitLine2,
       signerTitle: saved.signerTitle !== undefined ? saved.signerTitle : def.signerTitle,
-      signerName: saved.signerName !== undefined ? saved.signerName : def.signerName,
-      signature: saved.signature || '',
-      stamp: saved.stamp || '',
+      signerName: resolvedSigner,
+      signatures,
+      stamps,
+      signature: signatures[0] || '',
+      stamp: stamps[0] || '',
+      stampOffsetXMm: Number.isFinite(Number(saved.stampOffsetXMm)) ? Number(saved.stampOffsetXMm) : -11,
+      stampOffsetYMm: Number.isFinite(Number(saved.stampOffsetYMm)) ? Number(saved.stampOffsetYMm) : 0,
+      stampDiameterMm: Number.isFinite(Number(saved.stampDiameterMm)) ? Number(saved.stampDiameterMm) : 36,
       styles: saved.styles || null
     };
   }
@@ -482,6 +545,11 @@ window.CertificateBuilder = (() => {
     certState.unitLine2 = asset.unitLine2;
     certState.signerTitle = asset.signerTitle || 'Giám đốc';
     certState.signerName = asset.signerName || '';
+    certState.stampOffsetXMm = asset.stampOffsetXMm;
+    certState.stampOffsetYMm = asset.stampOffsetYMm;
+    certState.stampDiameterMm = asset.stampDiameterMm;
+    if (certState.fixedSigIdx >= asset.signatures.length) certState.fixedSigIdx = 0;
+    if (certState.fixedStampIdx >= asset.stamps.length) certState.fixedStampIdx = 0;
     if (asset.styles && typeof asset.styles === 'object') {
       certState.styles = mergeStylesWithDefaults(asset.styles);
       saveStylesLocal();
@@ -604,7 +672,7 @@ window.CertificateBuilder = (() => {
             oCtx.imageSmoothingEnabled = true; oCtx.imageSmoothingQuality = 'high';
             oCtx.drawImage(c, sx, sy, sw, sh, 0, 0, outW, outH);
             outUrl = outC.toDataURL('image/png');
-            if (outUrl.length <= 42000 || Math.max(outW, outH) <= 220) break;
+            if (outUrl.length <= 38000 || Math.max(outW, outH) <= 200) break;
             outW = Math.round(outW * 0.82); outH = Math.round(outH * 0.82);
           }
           resolve(outUrl);
@@ -736,6 +804,54 @@ window.CertificateBuilder = (() => {
     };
   }
 
+  // Tạo chuỗi chỉ số ngẫu nhiên đảm bảo 2 chứng chỉ liền kề KHÔNG BAO GIỜ trùng chữ ký hoặc trùng con dấu!
+  function buildNonAdjacentSequence(totalCount, availLen, requestedCount, seed, fixedIdx = 0) {
+    if (availLen <= 0) return new Array(totalCount).fill(-1);
+    const effectiveReq = (!requestedCount || requestedCount <= 0) ? availLen : requestedCount;
+    const poolSize = Math.max(1, Math.min(availLen, effectiveReq));
+    if (poolSize === 1) {
+      const idx = Math.max(0, Math.min(availLen - 1, Number(fixedIdx) || 0));
+      return new Array(totalCount).fill(idx);
+    }
+    const seq = [];
+    let bagNum = 0;
+    while (seq.length < totalCount) {
+      const bag = Array.from({ length: poolSize }, (_, i) => i);
+      for (let i = poolSize - 1; i > 0; i--) {
+        const r = seededRandom(seed + bagNum * 131 + i * 17);
+        const j = Math.floor(r * (i + 1));
+        [bag[i], bag[j]] = [bag[j], bag[i]];
+      }
+      if (seq.length > 0 && bag[0] === seq[seq.length - 1]) {
+        const tmp = bag[0];
+        bag[0] = bag[poolSize - 1];
+        bag[poolSize - 1] = tmp;
+      }
+      seq.push(...bag);
+      bagNum++;
+    }
+    return seq.slice(0, totalCount);
+  }
+
+  function getCertMediaPlan(totalCount) {
+    const asset = getUnitSavedAsset(certState.unitKey);
+    const sigSeq = buildNonAdjacentSequence(
+      totalCount,
+      asset.signatures.length,
+      certState.sigRandomCount,
+      certState.stampSeed * 3 + 17,
+      certState.fixedSigIdx
+    );
+    const stampSeq = buildNonAdjacentSequence(
+      totalCount,
+      asset.stamps.length,
+      certState.stampRandomCount,
+      certState.stampSeed * 7 + 53,
+      certState.fixedStampIdx
+    );
+    return { asset, sigSeq, stampSeq };
+  }
+
   function formatCertDateLine() {
     const pl = (certState.place || 'Hà Nội').trim();
     const d = (certState.day || '...').trim();
@@ -745,23 +861,37 @@ window.CertificateBuilder = (() => {
   }
 
   // ==================== DỰNG HTML XEM TRƯỚC TRANG A4 (KHỚP 100% STYLE TỪNG PHẦN TỬ) ====================
-  function renderSingleCertBlockHtml(studentName, studentIdx, halfHeight, interactive = false) {
-    const asset = getUnitSavedAsset(certState.unitKey);
-    const st = certState.styles;
-    const activeKey = interactive ? certState.activeStyleBlock : '';
+  function renderSingleCertBlockHtml(studentName, studentIdx, halfHeight, interactive = false, mediaPlan = null) {
+    const plan = mediaPlan || getCertMediaPlan(Math.max(studentIdx + 1, getStudentList().length));
+    const asset = plan.asset;
+    const sigIdx = plan.sigSeq[studentIdx];
+    const stampIdx = plan.stampSeq[studentIdx];
+    const sigSrc = (sigIdx >= 0 && asset.signatures[sigIdx]) ? asset.signatures[sigIdx] : '';
+    const stampSrc = (stampIdx >= 0 && asset.stamps[stampIdx]) ? asset.stamps[stampIdx] : '';
 
+    const activeKey = interactive ? certState.activeStyleBlock : '';
     const clsFor = (base, key) => `${base}${interactive ? ' cert-editable' : ''}${activeKey === key ? ' is-selected-block' : ''}`;
     const pickAttr = (key) => interactive ? ` data-cert-pick="${key}" title="Bấm để chỉnh font & kiểu chữ mục này"` : '';
 
-    const rOrg1 = resolveRenderStyle(st.org, certState.unitLine1 || '');
-    const rOrg2 = resolveRenderStyle(st.org, certState.unitLine2 || '');
-    const rHead = resolveRenderStyle(st.heading, certState.certHeading || 'CHỨNG NHẬN');
-    const rPref = resolveRenderStyle(st.prefix, certState.namePrefix || '');
-    const rStud = resolveRenderStyle(st.student, studentName);
-    const rLead = resolveRenderStyle(st.lead, certState.leadText || 'Đã hoàn thành khoá tập huấn');
-    const rDate = resolveRenderStyle(st.date, formatCertDateLine());
-    const rTitle = resolveRenderStyle(st.signerTitle, certState.signerTitle || 'Giám đốc');
-    const rSName = resolveRenderStyle(st.signerName, certState.signerName || '');
+    const sOrg = getEffectiveStyleForBlock('org');
+    const sHead = getEffectiveStyleForBlock('heading');
+    const sPref = getEffectiveStyleForBlock('prefix');
+    const sStud = getEffectiveStyleForBlock('student');
+    const sLead = getEffectiveStyleForBlock('lead');
+    const sCourse = getEffectiveStyleForBlock('course');
+    const sDate = getEffectiveStyleForBlock('date');
+    const sTitle = getEffectiveStyleForBlock('signerTitle');
+    const sSName = getEffectiveStyleForBlock('signerName');
+
+    const rOrg1 = resolveRenderStyle(sOrg, certState.unitLine1 || '');
+    const rOrg2 = resolveRenderStyle(sOrg, certState.unitLine2 || '');
+    const rHead = resolveRenderStyle(sHead, certState.certHeading || 'CHỨNG NHẬN');
+    const rPref = resolveRenderStyle(sPref, certState.namePrefix || '');
+    const rStud = resolveRenderStyle(sStud, studentName);
+    const rLead = resolveRenderStyle(sLead, certState.leadText || 'Đã hoàn thành khoá tập huấn');
+    const rDate = resolveRenderStyle(sDate, formatCertDateLine());
+    const rTitle = resolveRenderStyle(sTitle, certState.signerTitle || 'Giám đốc');
+    const rSName = resolveRenderStyle(sSName, certState.signerName || '');
 
     const combinedLen = (certState.namePrefix ? certState.namePrefix.length + 1 : 0) + studentName.length;
     const lenFactor = combinedLen > 36 ? 0.78 : (combinedLen > 28 ? 0.88 : 1);
@@ -771,10 +901,12 @@ window.CertificateBuilder = (() => {
     const courseLines = String(certState.courseContent || '').split(/\r?\n/);
     const v = getNaturalStampVariation(studentIdx);
     const stampMm = Number(certState.stampDiameterMm) || 36;
-    const stampLeftOffsetMm = -(stampMm * 0.42) + v.dxMm;
-    const stampTopOffsetMm = v.dyMm;
+    const baseOffX = Number.isFinite(Number(certState.stampOffsetXMm)) ? Number(certState.stampOffsetXMm) : -11;
+    const baseOffY = Number.isFinite(Number(certState.stampOffsetYMm)) ? Number(certState.stampOffsetYMm) : 0;
+    const stampLeftOffsetMm = Number((baseOffX + v.dxMm).toFixed(2));
+    const stampTopOffsetMm = Number((baseOffY + v.dyMm).toFixed(2));
 
-    const rCourseSample = resolveRenderStyle(st.course, '');
+    const rCourseSample = resolveRenderStyle(sCourse, '');
 
     return `
       <div class="cert-unit-block ${halfHeight ? 'is-half' : 'is-single'}">
@@ -797,7 +929,7 @@ window.CertificateBuilder = (() => {
 
         <div class="${clsFor('cert-course-block', 'course')}"${pickAttr('course')} style="width:100%;text-align:${rCourseSample.align};">
           ${courseLines.map((ln) => {
-            const rc = resolveRenderStyle(st.course, ln);
+            const rc = resolveRenderStyle(sCourse, ln);
             return `<div class="cert-course-line" style="${buildInlineTextStyle(rc)}">${rc.text.trim() ? U().escapeHtml(rc.text) : '&nbsp;'}</div>`;
           }).join('')}
         </div>
@@ -807,8 +939,8 @@ window.CertificateBuilder = (() => {
             <div class="${clsFor('cert-date-text', 'date')}"${pickAttr('date')} style="width:100%;${buildInlineTextStyle(rDate)}">${U().escapeHtml(rDate.text)}</div>
             <div class="${clsFor('cert-signer-title', 'signerTitle')}"${pickAttr('signerTitle')} style="width:100%;${buildInlineTextStyle(rTitle)}">${U().escapeHtml(rTitle.text)}</div>
             <div class="cert-sig-stamp-stage">
-              ${asset.signature ? `<img class="cert-sig-img" src="${asset.signature}" alt="Chữ ký" />` : '<span class="cert-sig-placeholder">Chưa gắn chữ ký</span>'}
-              ${asset.stamp ? `<img class="cert-stamp-img" src="${asset.stamp}" alt="Con dấu đỏ" style="width:${stampMm}mm;height:${stampMm}mm;transform:translate(calc(-50% + ${stampLeftOffsetMm}mm), calc(-50% + ${stampTopOffsetMm}mm)) rotate(${v.rotDeg}deg);opacity:${v.opacity};" />` : ''}
+              ${sigSrc ? `<img class="cert-sig-img" src="${sigSrc}" alt="Chữ ký" />` : '<span class="cert-sig-placeholder">Chưa gắn chữ ký</span>'}
+              ${stampSrc ? `<img class="cert-stamp-img" src="${stampSrc}" alt="Con dấu đỏ" style="width:${stampMm}mm;height:${stampMm}mm;transform:translate(calc(-50% + ${stampLeftOffsetMm}mm), calc(-50% + ${stampTopOffsetMm}mm)) rotate(${v.rotDeg}deg);opacity:${v.opacity};" />` : ''}
             </div>
             <div class="${clsFor('cert-signer-name', 'signerName')}"${pickAttr('signerName')} style="width:100%;${buildInlineTextStyle(rSName)}">${U().escapeHtml(rSName.text)}</div>
           </div>
@@ -823,11 +955,12 @@ window.CertificateBuilder = (() => {
     const totalPages = Math.max(1, Math.ceil(students.length / perPage));
     const safePage = Math.max(0, Math.min(pageIndex, totalPages - 1));
     certState.previewPageIdx = safePage;
+    const mediaPlan = getCertMediaPlan(students.length);
 
     if (perPage === 1) {
       return `
         <div class="a4-page cert-a4-page mode-single">
-          ${renderSingleCertBlockHtml(students[safePage], safePage, false, interactive)}
+          ${renderSingleCertBlockHtml(students[safePage], safePage, false, interactive, mediaPlan)}
         </div>
       `;
     }
@@ -835,9 +968,9 @@ window.CertificateBuilder = (() => {
     const idx2 = idx1 + 1;
     return `
       <div class="a4-page cert-a4-page mode-two">
-        <div class="cert-half-slot">${renderSingleCertBlockHtml(students[idx1], idx1, true, interactive)}</div>
+        <div class="cert-half-slot">${renderSingleCertBlockHtml(students[idx1], idx1, true, interactive, mediaPlan)}</div>
         ${certState.showCutLine ? '<div class="cert-cut-divider"></div>' : '<div class="cert-cut-spacer"></div>'}
-        <div class="cert-half-slot">${idx2 < students.length ? renderSingleCertBlockHtml(students[idx2], idx2, true, interactive) : ''}</div>
+        <div class="cert-half-slot">${idx2 < students.length ? renderSingleCertBlockHtml(students[idx2], idx2, true, interactive, mediaPlan) : ''}</div>
       </div>
     `;
   }
@@ -1039,8 +1172,10 @@ window.CertificateBuilder = (() => {
     if (stampImg) {
       const v = getNaturalStampVariation(studentIdx);
       const stampPx = mmToPx(Number(certState.stampDiameterMm) || 36);
-      const stampCx = signCenterX - stampPx * 0.42 + mmToPx(v.dxMm);
-      const stampCy = sigCenterY + mmToPx(v.dyMm);
+      const baseOffX = Number.isFinite(Number(certState.stampOffsetXMm)) ? Number(certState.stampOffsetXMm) : -11;
+      const baseOffY = Number.isFinite(Number(certState.stampOffsetYMm)) ? Number(certState.stampOffsetYMm) : 0;
+      const stampCx = signCenterX + mmToPx(baseOffX + v.dxMm);
+      const stampCy = sigCenterY + mmToPx(baseOffY + v.dyMm);
 
       ctx.save();
       ctx.globalAlpha = v.opacity;
@@ -1072,10 +1207,19 @@ window.CertificateBuilder = (() => {
 
     try {
       await ensureFontsLoadedForCert();
-      const [sigImg, stampImg] = await Promise.all([
-        loadImageSafe(asset.signature),
-        loadImageSafe(asset.stamp)
+      const mediaPlan = getCertMediaPlan(students.length);
+      const [loadedSigs, loadedStamps] = await Promise.all([
+        Promise.all(asset.signatures.map((s) => loadImageSafe(s))),
+        Promise.all(asset.stamps.map((s) => loadImageSafe(s)))
       ]);
+      const sigFor = (idx) => {
+        const si = mediaPlan.sigSeq[idx];
+        return (si >= 0 && loadedSigs[si]) ? loadedSigs[si] : null;
+      };
+      const stampFor = (idx) => {
+        const sti = mediaPlan.stampSeq[idx];
+        return (sti >= 0 && loadedStamps[sti]) ? loadedStamps[sti] : null;
+      };
 
       const DPI = 240;
       const mmToPx = (mm) => (mm / 25.4) * DPI;
@@ -1097,11 +1241,11 @@ window.CertificateBuilder = (() => {
         ctx.fillRect(0, 0, pageWpx, pageHpx);
 
         if (perPage === 1) {
-          drawSingleCertToCanvas(ctx, pageWpx, 0, pageHpx, mmToPx, students[p], p, sigImg, stampImg);
+          drawSingleCertToCanvas(ctx, pageWpx, 0, pageHpx, mmToPx, students[p], p, sigFor(p), stampFor(p));
         } else {
           const halfH = pageHpx / 2;
           const idx1 = p * 2, idx2 = idx1 + 1;
-          drawSingleCertToCanvas(ctx, pageWpx, 0, halfH, mmToPx, students[idx1], idx1, sigImg, stampImg);
+          drawSingleCertToCanvas(ctx, pageWpx, 0, halfH, mmToPx, students[idx1], idx1, sigFor(idx1), stampFor(idx1));
           if (certState.showCutLine) {
             ctx.save();
             ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2; ctx.setLineDash([12, 10]);
@@ -1109,7 +1253,7 @@ window.CertificateBuilder = (() => {
             ctx.restore();
           }
           if (idx2 < students.length) {
-            drawSingleCertToCanvas(ctx, pageWpx, halfH, halfH, mmToPx, students[idx2], idx2, sigImg, stampImg);
+            drawSingleCertToCanvas(ctx, pageWpx, halfH, halfH, mmToPx, students[idx2], idx2, sigFor(idx2), stampFor(idx2));
           }
         }
         if (p > 0) pdf.addPage('a4', 'portrait');
@@ -1142,23 +1286,205 @@ window.CertificateBuilder = (() => {
     });
   }
 
-  // ==================== BUILD WORD-STYLE FONT SELECT & TOOLBAR ====================
-  function renderFontSelectOptionsHtml(selectedId) {
+  // ==================== INTERACTIVE LIVE-HOVER FONT PICKER (DI CHUỘT ĐỔI FONT TRỰC TIẾP NHƯ WORD!) ====================
+  let _openFontPickerCleanup = null;
+
+  function closeAnyOpenFontPicker(containerEl, restorePreview = true) {
+    if (typeof _openFontPickerCleanup === 'function') {
+      const fn = _openFontPickerCleanup;
+      _openFontPickerCleanup = null;
+      fn(restorePreview);
+      return;
+    }
+    if (restorePreview && certState.hoverFontPreview) {
+      certState.hoverFontPreview = null;
+      if (containerEl) refreshLiveCertPreview(containerEl);
+    }
+  }
+
+  function renderFontPickerItemsHtml(selectedId, filterQuery = '') {
     const all = getAllFontOptions();
+    const nq = U().normalizeText(filterQuery || '').trim();
     const groups = new Map();
     all.forEach((f) => {
+      if (nq && !U().normalizeText(`${f.label} ${f.group}`).includes(nq)) return;
       if (!groups.has(f.group)) groups.set(f.group, []);
       groups.get(f.group).push(f);
     });
+    if (groups.size === 0) {
+      return '<div class="cert-fp-empty">Không tìm thấy font phù hợp</div>';
+    }
     let html = '';
     groups.forEach((items, groupLabel) => {
-      html += `<optgroup label="${U().escapeHtml(groupLabel)}">`;
+      html += `<div class="cert-fp-group">${U().escapeHtml(groupLabel)}</div>`;
       items.forEach((f) => {
-        html += `<option value="${U().escapeHtml(f.id)}" ${selectedId === f.id ? 'selected' : ''}>${U().escapeHtml(f.label)}</option>`;
+        const previewFam = sanitizeCssFontFamily(f.isLegacyTcvn3 ? (f.fallbackCssFamily || f.cssFamily) : f.cssFamily);
+        const isSel = f.id === selectedId;
+        html += `
+          <button type="button" class="cert-fp-item ${isSel ? 'is-selected' : ''}" data-fp-font="${U().escapeHtml(f.id)}">
+            <span class="cert-fp-item-name" style="font-family:${previewFam};">${U().escapeHtml(f.label)}</span>
+            ${isSel ? '<span class="cert-fp-check">✓</span>' : ''}
+          </button>
+        `;
       });
-      html += `</optgroup>`;
     });
     return html;
+  }
+
+  function renderCustomFontPickerHtml(pickerId, selectedId, titleAttr = 'Chọn kiểu font chữ (di chuột để xem trước ngay)') {
+    const fObj = getFontOptionById(selectedId);
+    const previewFam = sanitizeCssFontFamily(fObj.isLegacyTcvn3 ? (fObj.fallbackCssFamily || fObj.cssFamily) : fObj.cssFamily);
+    return `
+      <div class="cert-fp-wrap" id="${pickerId}">
+        <button type="button" class="input-ctl cert-fp-trigger" data-fp-trigger title="${U().escapeHtml(titleAttr)}">
+          <span class="cert-fp-cur" data-fp-cur style="font-family:${previewFam};">${U().escapeHtml(fObj.label)}</span>
+          <span class="cert-fp-arrow">▾</span>
+        </button>
+        <div class="cert-fp-menu hidden" data-fp-menu>
+          <div class="cert-fp-search-wrap">
+            <input type="text" class="cert-fp-search" data-fp-search placeholder="🔍 Tìm font hoặc di chuột xem trước..." autocomplete="off" />
+          </div>
+          <div class="cert-fp-list" data-fp-list></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function mountCustomFontPicker(containerEl, pickerId, getBlockKey, getSelectedId, onSelectFont) {
+    const wrap = containerEl.querySelector(`#${pickerId}`);
+    if (!wrap) return;
+    const trigger = wrap.querySelector('[data-fp-trigger]');
+    const menu = wrap.querySelector('[data-fp-menu]');
+    const searchInp = wrap.querySelector('[data-fp-search]');
+    const listEl = wrap.querySelector('[data-fp-list]');
+    if (!trigger || !menu || !listEl) return;
+
+    let isOpen = false;
+    let activeHoverIdx = -1;
+
+    const previewHover = (fontId) => {
+      const bKey = getBlockKey();
+      if (certState.hoverFontPreview && certState.hoverFontPreview.blockKey === bKey && certState.hoverFontPreview.fontId === fontId) {
+        return;
+      }
+      certState.hoverFontPreview = { blockKey: bKey, fontId };
+      refreshLiveCertPreview(containerEl);
+      preloadSingleFontById(fontId).then((loadedNew) => {
+        if (loadedNew && certState.hoverFontPreview && certState.hoverFontPreview.fontId === fontId) {
+          refreshLiveCertPreview(containerEl);
+        }
+      });
+    };
+
+    const clearHover = () => {
+      if (!certState.hoverFontPreview) return;
+      certState.hoverFontPreview = null;
+      refreshLiveCertPreview(containerEl);
+    };
+
+    const bindListItems = () => {
+      const items = Array.from(listEl.querySelectorAll('.cert-fp-item'));
+      items.forEach((btn, idx) => {
+        btn.onmouseenter = () => {
+          activeHoverIdx = idx;
+          items.forEach((x, i) => x.classList.toggle('is-hover', i === idx));
+          previewHover(btn.dataset.fpFont);
+        };
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const chosen = btn.dataset.fpFont;
+          closeMenu(false);
+          certState.hoverFontPreview = null;
+          onSelectFont(chosen);
+        };
+      });
+    };
+
+    const onDocClick = (e) => {
+      if (!wrap.contains(e.target)) closeMenu(true);
+    };
+    const onDocKeyDown = (e) => {
+      if (!isOpen) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeMenu(true);
+        return;
+      }
+      const items = Array.from(listEl.querySelectorAll('.cert-fp-item'));
+      if (!items.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (activeHoverIdx < 0) {
+          activeHoverIdx = items.findIndex((x) => x.classList.contains('is-selected'));
+        }
+        activeHoverIdx = e.key === 'ArrowDown'
+          ? (activeHoverIdx + 1) % items.length
+          : (activeHoverIdx - 1 + items.length) % items.length;
+        items.forEach((x, i) => x.classList.toggle('is-hover', i === activeHoverIdx));
+        items[activeHoverIdx].scrollIntoView({ block: 'nearest' });
+        previewHover(items[activeHoverIdx].dataset.fpFont);
+      } else if (e.key === 'Enter' && activeHoverIdx >= 0 && items[activeHoverIdx]) {
+        e.preventDefault();
+        const chosen = items[activeHoverIdx].dataset.fpFont;
+        closeMenu(false);
+        certState.hoverFontPreview = null;
+        onSelectFont(chosen);
+      }
+    };
+
+    const closeMenu = (restorePreview = true) => {
+      if (!isOpen) return;
+      isOpen = false;
+      menu.classList.add('hidden');
+      wrap.classList.remove('is-open');
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onDocKeyDown);
+      if (_openFontPickerCleanup === closeMenu) _openFontPickerCleanup = null;
+      if (restorePreview) clearHover();
+    };
+
+    const openMenu = () => {
+      closeAnyOpenFontPicker(containerEl, true);
+      isOpen = true;
+      activeHoverIdx = -1;
+      if (searchInp) searchInp.value = '';
+      listEl.innerHTML = renderFontPickerItemsHtml(getSelectedId(), '');
+      bindListItems();
+      menu.classList.remove('hidden');
+      wrap.classList.add('is-open');
+      _openFontPickerCleanup = closeMenu;
+      setTimeout(() => {
+        document.addEventListener('click', onDocClick);
+        document.addEventListener('keydown', onDocKeyDown);
+      }, 0);
+      requestAnimationFrame(() => {
+        const selEl = listEl.querySelector('.cert-fp-item.is-selected');
+        if (selEl) selEl.scrollIntoView({ block: 'nearest' });
+        if (searchInp) searchInp.focus();
+      });
+      // Nạp nền sẵn các font thư pháp để di chuột tới đâu hiện tức thì tới đó!
+      BUILTIN_FONT_OPTIONS.slice(0, 12).forEach((f) => preloadSingleFontById(f.id));
+    };
+
+    listEl.onmouseleave = () => {
+      activeHoverIdx = -1;
+      listEl.querySelectorAll('.cert-fp-item.is-hover').forEach((x) => x.classList.remove('is-hover'));
+      clearHover();
+    };
+
+    if (searchInp) {
+      searchInp.oninput = () => {
+        activeHoverIdx = -1;
+        listEl.innerHTML = renderFontPickerItemsHtml(getSelectedId(), searchInp.value);
+        bindListItems();
+      };
+    }
+
+    trigger.onclick = (e) => {
+      e.stopPropagation();
+      if (isOpen) closeMenu(true);
+      else openMenu();
+    };
   }
 
   function getStyleSummaryBadge(blockKey) {
@@ -1193,9 +1519,7 @@ window.CertificateBuilder = (() => {
         </div>
 
         <div class="cert-wt-controls">
-          <select class="select-ctl cert-wt-font-sel" id="certWtFontSel" title="Chọn kiểu font chữ cho mục đang chọn">
-            ${renderFontSelectOptionsHtml(cur.fontId)}
-          </select>
+          ${renderCustomFontPickerHtml('certWtFontPicker', cur.fontId, 'Mở danh sách font — di chuột tới đâu đổi font trực tiếp trên biểu mẫu tới đó!')}
 
           <div class="cert-wt-size-box" title="Cỡ chữ (pt)">
             <button type="button" class="cert-wt-step" id="certWtSizeMinus">−</button>
@@ -1244,11 +1568,35 @@ window.CertificateBuilder = (() => {
     const students = getStudentList();
     const totalPages = Math.max(1, Math.ceil(students.length / certState.perPage));
 
-    return `
-      <div class="ext-section-note">
-        Tạo hàng loạt <strong>Chứng chỉ chiêu sinh / Chứng nhận</strong> xuất file <strong>PDF</strong> chuẩn A4. <strong>Bấm trực tiếp vào bất kỳ dòng chữ nào</strong> trên biểu mẫu bên phải (hoặc chọn trên thanh <em>Định dạng chữ</em>) để đổi font, cỡ chữ, đậm/nghiêng/gạch chân, màu &amp; căn lề như trên Word.
-      </div>
+    const sigList = asset.signatures || [];
+    const stampList = asset.stamps || [];
+    const mediaPlan = getCertMediaPlan(students.length);
+    const firstIdx = Math.min(students.length - 1, certState.previewPageIdx * certState.perPage);
+    const curSigIdx = mediaPlan.sigSeq[firstIdx];
+    const curStampIdx = mediaPlan.stampSeq[firstIdx];
+    const previewSigSrc = (curSigIdx >= 0 && sigList[curSigIdx]) ? sigList[curSigIdx] : (sigList[0] || '');
+    const previewStampSrc = (curStampIdx >= 0 && stampList[curStampIdx]) ? stampList[curStampIdx] : (stampList[0] || '');
 
+    const effSigRand = (!certState.sigRandomCount || certState.sigRandomCount <= 0)
+      ? Math.max(1, sigList.length)
+      : Math.min(Math.max(1, sigList.length), certState.sigRandomCount);
+    const effStampRand = (!certState.stampRandomCount || certState.stampRandomCount <= 0)
+      ? Math.max(1, stampList.length)
+      : Math.min(Math.max(1, stampList.length), certState.stampRandomCount);
+
+    const buildRandOptions = (availCount, selectedCount, noun) => {
+      const maxOpt = Math.max(1, Math.min(10, availCount));
+      let opts = `<option value="1" ${selectedCount === 1 ? 'selected' : ''}>Cố định (1 ${noun})</option>`;
+      for (let k = 2; k <= maxOpt; k++) {
+        opts += `<option value="${k}" ${selectedCount === k ? 'selected' : ''}>Ngẫu nhiên ${k} ${noun}</option>`;
+      }
+      return opts;
+    };
+
+    const baseOffX = Number.isFinite(Number(certState.stampOffsetXMm)) ? Number(certState.stampOffsetXMm) : -11;
+    const baseOffY = Number.isFinite(Number(certState.stampOffsetYMm)) ? Number(certState.stampOffsetYMm) : 0;
+
+    return `
       ${renderWordToolbarHtml()}
 
       <!-- 1. Bố cục 1 hoặc 2 chứng chỉ/trang -->
@@ -1280,35 +1628,59 @@ window.CertificateBuilder = (() => {
         </div>
       </div>
 
-      <!-- Hộp Chữ ký & Con dấu đỏ lưu theo từng đơn vị -->
+      <!-- Hộp Chữ ký & Con dấu đỏ lưu theo từng đơn vị (tự nạp từ Cài đặt — hỗ trợ tối đa 10 chữ ký & 10 con dấu) -->
       <div class="cert-assets-box">
         <div class="cert-assets-head">
           <strong>🖋 Chữ ký &amp; Con dấu đỏ — Đơn vị ${U().escapeHtml(certState.unitKey)}</strong>
-          <button type="button" class="btn btn-xs btn-success" id="certSaveUnitAssetsBtn">☁ Lưu &amp; Đồng bộ máy chủ</button>
+          <div style="display:inline-flex;gap:5px;flex-wrap:wrap;">
+            ${(certState.unitKey === 'CDMS' || certState.unitKey === 'AMSCT') ? `<button type="button" class="btn btn-xs btn-glass" id="certOpenPosSettingsBtn" title="Mở Cài đặt → Mục chức vụ để quản lý kho 10 chữ ký & 10 con dấu">⚙️ Kho 10 mẫu</button>` : ''}
+            <button type="button" class="btn btn-xs btn-success" id="certSaveUnitAssetsBtn">☁ Lưu &amp; Đồng bộ</button>
+          </div>
         </div>
-        <div class="field-hint" style="margin:-4px 0 8px;">✓ Tự động tách nền trắng (cả ảnh scan lẫn ảnh chụp giấy) &amp; giữ nguyên màu mực chữ ký, con dấu đỏ</div>
         <div class="cert-assets-grid">
           <div class="cert-asset-slot">
             <div class="cert-asset-thumb" id="certSigPreviewBox">
-              ${asset.signature ? `<img src="${asset.signature}" alt="Chữ ký" />` : `<span class="field-hint">Chưa có chữ ký</span>`}
+              ${previewSigSrc ? `<span class="cert-asset-count-pill">Chữ ký: ${sigList.length}/10</span><img src="${previewSigSrc}" alt="Chữ ký" />` : `<span class="field-hint">Chưa có chữ ký (0/10)</span>`}
             </div>
-            <input type="file" id="certSigFileInp" accept="image/*" class="hidden" />
-            <div style="display:flex;gap:5px;justify-content:center;">
-              <button type="button" class="btn btn-xs btn-glass" id="certPickSigBtn">➕ Tải chữ ký</button>
-              ${asset.signature ? `<button type="button" class="btn btn-xs btn-danger" id="certDelSigBtn">✕</button>` : ''}
+            <input type="file" id="certSigFileInp" accept="image/*" multiple class="hidden" />
+            <div style="display:flex;gap:5px;justify-content:center;flex-wrap:wrap;">
+              <button type="button" class="btn btn-xs btn-glass" id="certPickSigBtn">➕ Tải chữ ký (${sigList.length}/10)</button>
+              ${sigList.length > 0 ? `<button type="button" class="btn btn-xs btn-danger" id="certDelSigBtn" title="Xoá toàn bộ chữ ký đơn vị này">✕</button>` : ''}
+            </div>
+            <div class="cert-rand-ctl">
+              <select class="select-ctl cert-rand-sel" id="certSigRandomSel" title="Chọn cố định 1 chữ ký hoặc ngẫu nhiên nhiều chữ ký khác nhau giữa các bản liền kề" ${sigList.length <= 1 ? 'disabled' : ''}>
+                ${buildRandOptions(sigList.length, effSigRand, 'chữ ký')}
+              </select>
+              ${(effSigRand === 1 && sigList.length > 1) ? `
+                <select class="select-ctl cert-fixed-idx-sel" id="certFixedSigIdxSel" title="Chọn mẫu chữ ký cố định">
+                  ${sigList.map((_, i) => `<option value="${i}" ${certState.fixedSigIdx === i ? 'selected' : ''}>Mẫu #${i + 1}</option>`).join('')}
+                </select>
+              ` : ''}
             </div>
           </div>
+
           <div class="cert-asset-slot">
             <div class="cert-asset-thumb" id="certStampPreviewBox">
-              ${asset.stamp ? `<img src="${asset.stamp}" alt="Con dấu đỏ" />` : `<span class="field-hint">Chưa có con dấu đỏ</span>`}
+              ${previewStampSrc ? `<span class="cert-asset-count-pill is-red">Con dấu: ${stampList.length}/10</span><img src="${previewStampSrc}" alt="Con dấu đỏ" />` : `<span class="field-hint">Chưa có con dấu (0/10)</span>`}
             </div>
-            <input type="file" id="certStampFileInp" accept="image/*" class="hidden" />
-            <div style="display:flex;gap:5px;justify-content:center;">
-              <button type="button" class="btn btn-xs btn-danger" id="certPickStampBtn">➕ Tải con dấu đỏ</button>
-              ${asset.stamp ? `<button type="button" class="btn btn-xs btn-glass" id="certDelStampBtn">✕</button>` : ''}
+            <input type="file" id="certStampFileInp" accept="image/*" multiple class="hidden" />
+            <div style="display:flex;gap:5px;justify-content:center;flex-wrap:wrap;">
+              <button type="button" class="btn btn-xs btn-danger" id="certPickStampBtn">➕ Tải con dấu (${stampList.length}/10)</button>
+              ${stampList.length > 0 ? `<button type="button" class="btn btn-xs btn-glass" id="certDelStampBtn" title="Xoá toàn bộ con dấu đơn vị này">✕</button>` : ''}
+            </div>
+            <div class="cert-rand-ctl">
+              <select class="select-ctl cert-rand-sel" id="certStampRandomSel" title="Chọn cố định 1 con dấu hoặc ngẫu nhiên nhiều con dấu khác nhau giữa các bản liền kề" ${stampList.length <= 1 ? 'disabled' : ''}>
+                ${buildRandOptions(stampList.length, effStampRand, 'con dấu')}
+              </select>
+              ${(effStampRand === 1 && stampList.length > 1) ? `
+                <select class="select-ctl cert-fixed-idx-sel" id="certFixedStampIdxSel" title="Chọn mẫu con dấu cố định">
+                  ${stampList.map((_, i) => `<option value="${i}" ${certState.fixedStampIdx === i ? 'selected' : ''}>Mẫu #${i + 1}</option>`).join('')}
+                </select>
+              ` : ''}
             </div>
           </div>
         </div>
+
         <div class="form-row-2" style="margin-top:8px;gap:7px;">
           <div>
             <input class="input-ctl" id="certSignerTitleInp" placeholder="Chức danh ký (VD: Giám đốc)" value="${U().escapeHtml(certState.signerTitle)}" />
@@ -1319,11 +1691,24 @@ window.CertificateBuilder = (() => {
             <button type="button" class="cert-style-link-btn" style="margin-top:3px;" data-wt-jump="signerName">🅰 ${U().escapeHtml(getStyleSummaryBadge('signerName'))}</button>
           </div>
         </div>
-        <div class="ext-opt-row" style="margin:8px 0 0;">
-          <label for="certStampSizeRange" style="font-size:12px;">Cỡ con dấu: <strong id="certStampSizeVal">${certState.stampDiameterMm} mm</strong></label>
-          <div style="display:inline-flex;align-items:center;gap:8px;">
-            <input type="range" id="certStampSizeRange" min="28" max="44" step="1" value="${certState.stampDiameterMm}" style="width:110px;accent-color:#dc2626;" />
-            <button type="button" class="btn btn-xs btn-glass" id="certShuffleStampBtn" title="Tạo độ lệch tự nhiên mới cho vị trí & góc đóng dấu">🎲 Đổi vị trí dấu</button>
+
+        <!-- Thanh kéo chỉnh Cỡ con dấu & Vị trí Trái ↔ Phải / Lên ↔ Xuống -->
+        <div class="cert-stamp-sliders-box">
+          <div class="cert-slider-line">
+            <label for="certStampOffsetXRange">◀ Trái / Phải ▶: <strong id="certStampOffsetXVal">${baseOffX > 0 ? `+${baseOffX.toFixed(1)}` : baseOffX.toFixed(1)} mm</strong></label>
+            <input type="range" id="certStampOffsetXRange" min="-35" max="25" step="0.5" value="${baseOffX}" />
+          </div>
+          <div class="cert-slider-line">
+            <label for="certStampOffsetYRange">▲ Lên / Xuống ▼: <strong id="certStampOffsetYVal">${baseOffY > 0 ? `+${baseOffY.toFixed(1)}` : baseOffY.toFixed(1)} mm</strong></label>
+            <input type="range" id="certStampOffsetYRange" min="-15" max="15" step="0.5" value="${baseOffY}" />
+          </div>
+          <div class="cert-slider-line">
+            <label for="certStampSizeRange">Cỡ con dấu: <strong id="certStampSizeVal">${certState.stampDiameterMm} mm</strong></label>
+            <input type="range" id="certStampSizeRange" min="28" max="44" step="1" value="${certState.stampDiameterMm}" />
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;">
+            <button type="button" class="btn btn-xs btn-glass" id="certResetStampPosBtn" title="Đưa vị trí con dấu về chuẩn đè 1/3 chữ ký">↺ Vị trí chuẩn</button>
+            <button type="button" class="btn btn-xs btn-glass" id="certShuffleStampBtn" title="Đổi ngẫu nhiên chữ ký, con dấu & độ lệch tự nhiên giữa các bản">🎲 Đổi ngẫu nhiên</button>
           </div>
         </div>
       </div>
@@ -1338,9 +1723,7 @@ window.CertificateBuilder = (() => {
           </span>
         </label>
         <div class="form-row-2" style="gap:7px;margin-bottom:7px;">
-          <select class="select-ctl" id="certQuickStudentFontSel" title="Chọn nhanh kiểu font chữ tên học viên">
-            ${renderFontSelectOptionsHtml(certState.styles.student.fontId)}
-          </select>
+          ${renderCustomFontPickerHtml('certQuickStudentFontPicker', certState.styles.student.fontId, 'Chọn font tên học viên — di chuột tới đâu xem trước ngay tới đó!')}
           <select class="select-ctl" id="certPrefixSel" title="Xưng hô trước tên học viên">
             <option value="Ông/bà:" ${certState.namePrefix === 'Ông/bà:' ? 'selected' : ''}>Xưng hô: Ông/bà:</option>
             <option value="Ông:" ${certState.namePrefix === 'Ông:' ? 'selected' : ''}>Xưng hô: Ông:</option>
@@ -1471,8 +1854,12 @@ window.CertificateBuilder = (() => {
       tb.innerHTML = renderWordToolbarInnerHtml();
       bindWordToolbarEvents(containerEl);
     }
-    const qSel = containerEl.querySelector('#certQuickStudentFontSel');
-    if (qSel) qSel.value = certState.styles.student.fontId;
+    const qCur = containerEl.querySelector('#certQuickStudentFontPicker [data-fp-cur]');
+    if (qCur) {
+      const fStud = getFontOptionById(certState.styles.student.fontId);
+      qCur.textContent = fStud.label;
+      qCur.style.fontFamily = sanitizeCssFontFamily(fStud.isLegacyTcvn3 ? (fStud.fallbackCssFamily || fStud.cssFamily) : fStud.cssFamily);
+    }
     if (leftPane && savedLeftTop > 0) leftPane.scrollTop = savedLeftTop;
     if (savedWinY > 0 && window.innerWidth <= 1120) window.scrollTo(0, savedWinY);
   }
@@ -1510,24 +1897,27 @@ window.CertificateBuilder = (() => {
       };
     });
 
-    const fontSel = containerEl.querySelector('#certWtFontSel');
-    if (fontSel) {
-      fontSel.onchange = () => {
-        const nextId = fontSel.value;
+    mountCustomFontPicker(
+      containerEl,
+      'certWtFontPicker',
+      () => certState.activeStyleBlock || 'student',
+      () => (certState.styles[certState.activeStyleBlock || 'student'] || DEFAULT_BLOCK_STYLES.student).fontId,
+      (nextId) => {
+        const bKey = certState.activeStyleBlock || 'student';
+        const targetStyle = certState.styles[bKey];
         const fObj = getFontOptionById(nextId);
-        cur.fontId = nextId;
-        // Khi đổi sang font thư pháp 1 nét (400-only), tự tắt In đậm để nét chữ uốn mềm chuẩn không bị nhoè
+        targetStyle.fontId = nextId;
         if (fObj.singleWeight400 || nextId === 'vn_script_local') {
-          cur.bold = false;
+          targetStyle.bold = false;
         }
-        if (activeKey === 'student' && certState.syncPrefixWithStudent) {
+        if (bKey === 'student' && certState.syncPrefixWithStudent) {
           certState.styles.prefix.fontId = nextId;
-          certState.styles.prefix.bold = cur.bold;
+          certState.styles.prefix.bold = targetStyle.bold;
         }
         updateToolbarDomOnly(containerEl);
         commitStyleChange(true);
-      };
-    }
+      }
+    );
 
     const sizeInp = containerEl.querySelector('#certWtSizeInp');
     const applySize = (val) => {
@@ -1822,10 +2212,12 @@ window.CertificateBuilder = (() => {
       };
     }
 
-    const quickStudFontSel = containerEl.querySelector('#certQuickStudentFontSel');
-    if (quickStudFontSel) {
-      quickStudFontSel.onchange = () => {
-        const fid = quickStudFontSel.value;
+    mountCustomFontPicker(
+      containerEl,
+      'certQuickStudentFontPicker',
+      () => 'student',
+      () => certState.styles.student.fontId,
+      (fid) => {
         const fObj = getFontOptionById(fid);
         certState.styles.student.fontId = fid;
         if (fObj.singleWeight400 || fid === 'vn_script_local') {
@@ -1840,14 +2232,54 @@ window.CertificateBuilder = (() => {
         updateToolbarDomOnly(containerEl);
         refresh();
         ensureFontsLoadedForCert().then((didLoad) => { if (didLoad) refresh(); });
-      };
-    }
+      }
+    );
     const prefSel = containerEl.querySelector('#certPrefixSel');
     if (prefSel) prefSel.onchange = () => { certState.namePrefix = prefSel.value; refresh(); };
     const convCb = containerEl.querySelector('#certAutoConvCb');
     if (convCb) convCb.onchange = () => { certState.autoConvertLegacy = convCb.checked; refresh(); };
     const syncPrefCb = containerEl.querySelector('#certSyncPrefixCb');
     if (syncPrefCb) syncPrefCb.onchange = () => { certState.syncPrefixWithStudent = syncPrefCb.checked; };
+
+    const stampOffXR = containerEl.querySelector('#certStampOffsetXRange');
+    if (stampOffXR) {
+      stampOffXR.oninput = () => {
+        certState.stampOffsetXMm = Number(stampOffXR.value);
+        const lbl = containerEl.querySelector('#certStampOffsetXVal');
+        if (lbl) lbl.textContent = `${certState.stampOffsetXMm > 0 ? '+' : ''}${certState.stampOffsetXMm.toFixed(1)} mm`;
+        refresh();
+      };
+    }
+
+    const stampOffYR = containerEl.querySelector('#certStampOffsetYRange');
+    if (stampOffYR) {
+      stampOffYR.oninput = () => {
+        certState.stampOffsetYMm = Number(stampOffYR.value);
+        const lbl = containerEl.querySelector('#certStampOffsetYVal');
+        if (lbl) lbl.textContent = `${certState.stampOffsetYMm > 0 ? '+' : ''}${certState.stampOffsetYMm.toFixed(1)} mm`;
+        refresh();
+      };
+    }
+
+    const resetStampPosBtn = containerEl.querySelector('#certResetStampPosBtn');
+    if (resetStampPosBtn) {
+      resetStampPosBtn.onclick = () => {
+        certState.stampOffsetXMm = -11;
+        certState.stampOffsetYMm = 0;
+        certState.stampDiameterMm = 36;
+        if (stampOffXR) stampOffXR.value = '-11';
+        if (stampOffYR) stampOffYR.value = '0';
+        const lx = containerEl.querySelector('#certStampOffsetXVal');
+        if (lx) lx.textContent = '-11.0 mm';
+        const ly = containerEl.querySelector('#certStampOffsetYVal');
+        if (ly) ly.textContent = '0.0 mm';
+        const sr = containerEl.querySelector('#certStampSizeRange');
+        if (sr) sr.value = '36';
+        const ls = containerEl.querySelector('#certStampSizeVal');
+        if (ls) ls.textContent = '36 mm';
+        refresh();
+      };
+    }
 
     const stampSizeR = containerEl.querySelector('#certStampSizeRange');
     if (stampSizeR) {
@@ -1863,21 +2295,69 @@ window.CertificateBuilder = (() => {
     if (shuffleBtn) {
       shuffleBtn.onclick = () => {
         certState.stampSeed = Math.floor(Math.random() * 100000);
-        refresh();
-        hostCallbacks.showToast('Đã tạo độ lệch đóng dấu tự nhiên mới!', 'info', 1500);
+        rerenderAll();
+        hostCallbacks.showToast('Đã đổi ngẫu nhiên chữ ký, con dấu & vị trí đóng dấu!', 'info', 1600);
+      };
+    }
+
+    const sigRandSel = containerEl.querySelector('#certSigRandomSel');
+    if (sigRandSel) {
+      sigRandSel.onchange = () => {
+        certState.sigRandomCount = Number(sigRandSel.value) || 1;
+        rerenderAll();
+      };
+    }
+    const fixedSigSel = containerEl.querySelector('#certFixedSigIdxSel');
+    if (fixedSigSel) {
+      fixedSigSel.onchange = () => {
+        certState.fixedSigIdx = Number(fixedSigSel.value) || 0;
+        rerenderAll();
+      };
+    }
+
+    const stampRandSel = containerEl.querySelector('#certStampRandomSel');
+    if (stampRandSel) {
+      stampRandSel.onchange = () => {
+        certState.stampRandomCount = Number(stampRandSel.value) || 1;
+        rerenderAll();
+      };
+    }
+    const fixedStampSel = containerEl.querySelector('#certFixedStampIdxSel');
+    if (fixedStampSel) {
+      fixedStampSel.onchange = () => {
+        certState.fixedStampIdx = Number(fixedStampSel.value) || 0;
+        rerenderAll();
+      };
+    }
+
+    const openPosSetBtn = containerEl.querySelector('#certOpenPosSettingsBtn');
+    if (openPosSetBtn) {
+      openPosSetBtn.onclick = () => {
+        if (typeof hostCallbacks.openPositionsSettings === 'function') {
+          hostCallbacks.openPositionsSettings(certState.unitKey);
+        }
       };
     }
 
     const persistUnitAssetPatch = async (patch) => {
       const cur = getUnitSavedAsset(certState.unitKey);
+      const nextSigs = patch.signatures !== undefined ? patch.signatures.slice(0, 10) : cur.signatures;
+      const nextStamps = patch.stamps !== undefined ? patch.stamps.slice(0, 10) : cur.stamps;
       const next = {
         ...cur,
         unitLine1: certState.unitLine1,
         unitLine2: certState.unitLine2,
         signerTitle: certState.signerTitle,
         signerName: certState.signerName,
+        stampOffsetXMm: certState.stampOffsetXMm,
+        stampOffsetYMm: certState.stampOffsetYMm,
+        stampDiameterMm: certState.stampDiameterMm,
         styles: JSON.parse(JSON.stringify(certState.styles)),
         ...patch,
+        signatures: nextSigs,
+        stamps: nextStamps,
+        signature: nextSigs[0] || '',
+        stamp: nextStamps[0] || '',
         updatedAt: Date.now()
       };
       await hostCallbacks.saveCertUnitAssets(certState.unitKey, next);
@@ -1888,15 +2368,29 @@ window.CertificateBuilder = (() => {
     if (pickSigBtn && sigInp) {
       pickSigBtn.onclick = () => sigInp.click();
       sigInp.onchange = async () => {
-        const f = sigInp.files && sigInp.files[0];
-        if (!f) return;
+        const rawFiles = Array.from(sigInp.files || []);
+        sigInp.value = '';
+        if (!rawFiles.length) return;
+        const curAsset = getUnitSavedAsset(certState.unitKey);
+        const curList = [...curAsset.signatures];
+        const remain = 10 - curList.length;
+        if (remain <= 0) {
+          return hostCallbacks.showToast(`Đơn vị ${certState.unitKey} đã đủ tối đa 10 chữ ký! Mở "⚙️ Kho 10 mẫu" hoặc bấm ✕ để xoá bớt.`, 'error', 3500);
+        }
+        const files = rawFiles.slice(0, remain);
         try {
-          const png = await processStampOrSignaturePng(f, 'signature');
-          sigInp.value = '';
-          await hostCallbacks.playUploadAnimation(png, f.name, 1, 'Tải & tách nền chữ ký thành công');
-          await persistUnitAssetPatch({ signature: png });
+          let firstPng = '';
+          let added = 0;
+          for (const f of files) {
+            const png = await processStampOrSignaturePng(f, 'signature');
+            curList.push(png);
+            if (!firstPng) firstPng = png;
+            added++;
+          }
+          await hostCallbacks.playUploadAnimation(firstPng, files[0].name, added, `Tải & tách nền ${added} chữ ký thành công`);
+          await persistUnitAssetPatch({ signatures: curList });
           rerenderAll();
-          hostCallbacks.showToast(`Đã lưu & đồng bộ chữ ký cho đơn vị ${certState.unitKey}!`, 'success', 2400);
+          hostCallbacks.showToast(`Đã lưu & đồng bộ ${curList.length}/10 chữ ký cho đơn vị ${certState.unitKey}!`, 'success', 2600);
         } catch (err) {
           hostCallbacks.showToast('Lỗi tải chữ ký: ' + err.message, 'error', 3500);
         }
@@ -1905,9 +2399,10 @@ window.CertificateBuilder = (() => {
     const delSigBtn = containerEl.querySelector('#certDelSigBtn');
     if (delSigBtn) {
       delSigBtn.onclick = async () => {
-        await persistUnitAssetPatch({ signature: '' });
+        await persistUnitAssetPatch({ signatures: [] });
+        certState.fixedSigIdx = 0;
         rerenderAll();
-        hostCallbacks.showToast('Đã gỡ chữ ký của đơn vị này', 'info', 1800);
+        hostCallbacks.showToast('Đã gỡ toàn bộ chữ ký của đơn vị này', 'info', 1800);
       };
     }
 
@@ -1916,15 +2411,29 @@ window.CertificateBuilder = (() => {
     if (pickStampBtn && stampInp) {
       pickStampBtn.onclick = () => stampInp.click();
       stampInp.onchange = async () => {
-        const f = stampInp.files && stampInp.files[0];
-        if (!f) return;
+        const rawFiles = Array.from(stampInp.files || []);
+        stampInp.value = '';
+        if (!rawFiles.length) return;
+        const curAsset = getUnitSavedAsset(certState.unitKey);
+        const curList = [...curAsset.stamps];
+        const remain = 10 - curList.length;
+        if (remain <= 0) {
+          return hostCallbacks.showToast(`Đơn vị ${certState.unitKey} đã đủ tối đa 10 con dấu! Mở "⚙️ Kho 10 mẫu" hoặc bấm ✕ để xoá bớt.`, 'error', 3500);
+        }
+        const files = rawFiles.slice(0, remain);
         try {
-          const png = await processStampOrSignaturePng(f, 'stamp');
-          stampInp.value = '';
-          await hostCallbacks.playUploadAnimation(png, f.name, 1, 'Tải & tách nền con dấu đỏ thành công');
-          await persistUnitAssetPatch({ stamp: png });
+          let firstPng = '';
+          let added = 0;
+          for (const f of files) {
+            const png = await processStampOrSignaturePng(f, 'stamp');
+            curList.push(png);
+            if (!firstPng) firstPng = png;
+            added++;
+          }
+          await hostCallbacks.playUploadAnimation(firstPng, files[0].name, added, `Tải & tách nền ${added} con dấu đỏ thành công`);
+          await persistUnitAssetPatch({ stamps: curList });
           rerenderAll();
-          hostCallbacks.showToast(`Đã lưu & đồng bộ con dấu đỏ cho đơn vị ${certState.unitKey}!`, 'success', 2400);
+          hostCallbacks.showToast(`Đã lưu & đồng bộ ${curList.length}/10 con dấu đỏ cho đơn vị ${certState.unitKey}!`, 'success', 2600);
         } catch (err) {
           hostCallbacks.showToast('Lỗi tải con dấu: ' + err.message, 'error', 3500);
         }
@@ -1933,9 +2442,10 @@ window.CertificateBuilder = (() => {
     const delStampBtn = containerEl.querySelector('#certDelStampBtn');
     if (delStampBtn) {
       delStampBtn.onclick = async () => {
-        await persistUnitAssetPatch({ stamp: '' });
+        await persistUnitAssetPatch({ stamps: [] });
+        certState.fixedStampIdx = 0;
         rerenderAll();
-        hostCallbacks.showToast('Đã gỡ con dấu của đơn vị này', 'info', 1800);
+        hostCallbacks.showToast('Đã gỡ toàn bộ con dấu của đơn vị này', 'info', 1800);
       };
     }
 
@@ -1996,16 +2506,20 @@ window.CertificateBuilder = (() => {
     const asset = getUnitSavedAsset(certState.unitKey);
     const sigBox = containerEl.querySelector('#certSigPreviewBox');
     if (sigBox) {
-      sigBox.innerHTML = asset.signature
-        ? `<img src="${asset.signature}" alt="Chữ ký" />`
-        : `<span class="field-hint">Chưa có chữ ký</span>`;
+      sigBox.innerHTML = asset.signatures.length > 0
+        ? `<span class="cert-asset-count-pill">Chữ ký: ${asset.signatures.length}/10</span><img src="${asset.signatures[0]}" alt="Chữ ký" />`
+        : `<span class="field-hint">Chưa có chữ ký (0/10)</span>`;
     }
     const stampBox = containerEl.querySelector('#certStampPreviewBox');
     if (stampBox) {
-      stampBox.innerHTML = asset.stamp
-        ? `<img src="${asset.stamp}" alt="Con dấu đỏ" />`
-        : `<span class="field-hint">Chưa có con dấu đỏ</span>`;
+      stampBox.innerHTML = asset.stamps.length > 0
+        ? `<span class="cert-asset-count-pill is-red">Con dấu: ${asset.stamps.length}/10</span><img src="${asset.stamps[0]}" alt="Con dấu đỏ" />`
+        : `<span class="field-hint">Chưa có con dấu (0/10)</span>`;
     }
+    const sigBtn = containerEl.querySelector('#certPickSigBtn');
+    if (sigBtn) sigBtn.textContent = `➕ Tải chữ ký (${asset.signatures.length}/10)`;
+    const stpBtn = containerEl.querySelector('#certPickStampBtn');
+    if (stpBtn) stpBtn.textContent = `➕ Tải con dấu (${asset.stamps.length}/10)`;
     const syncFieldIfIdle = (sel, val) => {
       const el = containerEl.querySelector(sel);
       if (el && document.activeElement !== el && el.value !== val) el.value = val;
@@ -2025,6 +2539,7 @@ window.CertificateBuilder = (() => {
     renderRightPreview,
     bindEvents,
     openZoomedCertPreview,
+    processStampOrSignaturePng,
     smartConvertToUnicode,
     convertUnicodeToTcvn3
   };

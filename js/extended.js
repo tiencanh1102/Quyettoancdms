@@ -95,7 +95,9 @@ window.ExtendedTools = (() => {
     saveQrHistoryItem: async () => null,
     deleteQrHistoryItem: async () => {},
     getCertAssets: () => ({}),
-    saveCertUnitAssets: async () => {}
+    saveCertUnitAssets: async () => {},
+    getPositionsConfig: () => ({}),
+    openPositionsSettings: () => {}
   };
 
   let lastContainerEl = null;
@@ -3028,7 +3030,9 @@ window.ExtendedTools = (() => {
         openScaledA4Modal: hostCallbacks.openScaledA4Modal,
         playUploadAnimation: hostCallbacks.playUploadAnimation,
         getCertAssets: hostCallbacks.getCertAssets,
-        saveCertUnitAssets: hostCallbacks.saveCertUnitAssets
+        saveCertUnitAssets: hostCallbacks.saveCertUnitAssets,
+        getPositionsConfig: hostCallbacks.getPositionsConfig,
+        openPositionsSettings: hostCallbacks.openPositionsSettings
       });
     }
   }

@@ -6102,7 +6102,38 @@
             <div class="field-group"><label class="field-label" id="lbl_pos_tre">Thủ quỹ (${activePosUnit})</label><input class="input-ctl" id="pos_treasurer" placeholder="Họ tên Thủ quỹ..." value="${U.escapeHtml(curPos.treasurer)}" /></div>
           </div>
           <div class="field-group"><label class="field-label" id="lbl_pos_spe">Chuyên viên (${activePosUnit})</label><input class="input-ctl" id="pos_specialist" placeholder="Họ tên Chuyên viên đề nghị / nhận..." value="${U.escapeHtml(curPos.specialist)}" /></div>
-          <button type="button" class="btn btn-sm btn-primary" id="savePositionsBtn">💾 Lưu chức vụ (${activePosUnit})</button>
+
+          <!-- V3.9.4: KHO 10 CHỮ KÝ & 10 CON DẤU ĐỎ THEO ĐƠN VỊ (TỰ NHẬN DIỆN KHI TẠO CHỨNG CHỈ) -->
+          <div class="pos-media-card" id="posMediaCard">
+            <div class="pos-media-title" id="posMediaHeader">🖋 Kho Chữ ký &amp; Con dấu đỏ cho Chứng chỉ — Đơn vị ${activePosUnit} (Tối đa 10 mẫu/loại)</div>
+            <div class="field-hint" style="margin-bottom:9px;">✓ Tự động tách nền trắng &amp; giữ nguyên màu mực gốc. Khi tạo chứng chỉ, hệ thống tự nhận diện theo đơn vị và chọn ngẫu nhiên để các chứng chỉ liền kề khác nhau.</div>
+
+            <div class="pos-media-section">
+              <div class="pos-media-sec-head">
+                <strong>Chữ ký (<span id="posSigCountLbl">0</span>/10)</strong>
+                <div style="display:inline-flex;gap:5px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-xs btn-primary" id="posAddSigsBtn">➕ Tải chữ ký (chọn nhiều)</button>
+                  <button type="button" class="btn btn-xs btn-danger hidden" id="posClearSigsBtn">🗑 Xoá hết</button>
+                  <input type="file" id="posSigFilesInp" accept="image/*" multiple class="hidden" />
+                </div>
+              </div>
+              <div class="pos-media-grid" id="posSigsGrid"></div>
+            </div>
+
+            <div class="pos-media-section" style="margin-top:10px;">
+              <div class="pos-media-sec-head">
+                <strong>Con dấu đỏ (<span id="posStampCountLbl">0</span>/10)</strong>
+                <div style="display:inline-flex;gap:5px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-xs btn-danger" id="posAddStampsBtn">➕ Tải con dấu đỏ (chọn nhiều)</button>
+                  <button type="button" class="btn btn-xs btn-glass hidden" id="posClearStampsBtn">🗑 Xoá hết</button>
+                  <input type="file" id="posStampFilesInp" accept="image/*" multiple class="hidden" />
+                </div>
+              </div>
+              <div class="pos-media-grid" id="posStampsGrid"></div>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-sm btn-primary" id="savePositionsBtn">💾 Lưu chức vụ, chữ ký &amp; con dấu (${activePosUnit})</button>
         </div>
       </div>
 
@@ -6573,6 +6604,153 @@
       };
     }
 
+    // V3.9.4: Kho nháp 10 chữ ký & 10 con dấu đỏ cho từng đơn vị (CDMS & AMSCT) trong Mục chức vụ
+    const extractUnitMediaList = (unitKey, arrKey, singleKey) => {
+      const ca = (state.certAssets && state.certAssets[unitKey]) || {};
+      if (Array.isArray(ca[arrKey]) && ca[arrKey].length > 0) {
+        return ca[arrKey].filter((x) => typeof x === 'string' && x.length > 0).slice(0, 10);
+      }
+      return ca[singleKey] ? [ca[singleKey]] : [];
+    };
+    const posMediaDraft = {
+      CDMS: {
+        signatures: extractUnitMediaList('CDMS', 'signatures', 'signature'),
+        stamps: extractUnitMediaList('CDMS', 'stamps', 'stamp')
+      },
+      AMSCT: {
+        signatures: extractUnitMediaList('AMSCT', 'signatures', 'signature'),
+        stamps: extractUnitMediaList('AMSCT', 'stamps', 'stamp')
+      }
+    };
+
+    const renderPosMediaGrids = (unitKey) => {
+      if (!isAdmin) return;
+      const curM = posMediaDraft[unitKey] || { signatures: [], stamps: [] };
+      const hdr = root.querySelector('#posMediaHeader');
+      if (hdr) hdr.textContent = `🖋 Kho Chữ ký & Con dấu đỏ cho Chứng chỉ — Đơn vị ${unitKey} (Tối đa 10 mẫu/loại)`;
+
+      const sigCnt = root.querySelector('#posSigCountLbl');
+      if (sigCnt) sigCnt.textContent = String(curM.signatures.length);
+      const stpCnt = root.querySelector('#posStampCountLbl');
+      if (stpCnt) stpCnt.textContent = String(curM.stamps.length);
+
+      const clrSigBtn = root.querySelector('#posClearSigsBtn');
+      if (clrSigBtn) clrSigBtn.classList.toggle('hidden', curM.signatures.length === 0);
+      const clrStpBtn = root.querySelector('#posClearStampsBtn');
+      if (clrStpBtn) clrStpBtn.classList.toggle('hidden', curM.stamps.length === 0);
+
+      const sigGrid = root.querySelector('#posSigsGrid');
+      if (sigGrid) {
+        sigGrid.innerHTML = curM.signatures.length === 0
+          ? '<div class="field-hint" style="grid-column:1/-1;padding:6px 0;">Chưa có chữ ký nào. Bấm "➕ Tải chữ ký" để tải lên (tối đa 10 ảnh).</div>'
+          : curM.signatures.map((src, idx) => `
+              <div class="pos-media-thumb" title="Chữ ký #${idx + 1}">
+                <span class="pos-media-idx">#${idx + 1}</span>
+                <img src="${src}" alt="Chữ ký ${idx + 1}" />
+                <button type="button" class="pos-media-del" data-pos-del-sig="${idx}" title="Xoá chữ ký #${idx + 1}">&times;</button>
+              </div>
+            `).join('');
+        sigGrid.querySelectorAll('[data-pos-del-sig]').forEach((b) => {
+          b.onclick = () => {
+            curM.signatures.splice(Number(b.dataset.posDelSig), 1);
+            renderPosMediaGrids(unitKey);
+          };
+        });
+      }
+
+      const stpGrid = root.querySelector('#posStampsGrid');
+      if (stpGrid) {
+        stpGrid.innerHTML = curM.stamps.length === 0
+          ? '<div class="field-hint" style="grid-column:1/-1;padding:6px 0;">Chưa có con dấu đỏ nào. Bấm "➕ Tải con dấu đỏ" để tải lên (tối đa 10 ảnh).</div>'
+          : curM.stamps.map((src, idx) => `
+              <div class="pos-media-thumb" title="Con dấu #${idx + 1}">
+                <span class="pos-media-idx is-red">#${idx + 1}</span>
+                <img src="${src}" alt="Con dấu ${idx + 1}" />
+                <button type="button" class="pos-media-del" data-pos-del-stamp="${idx}" title="Xoá con dấu #${idx + 1}">&times;</button>
+              </div>
+            `).join('');
+        stpGrid.querySelectorAll('[data-pos-del-stamp]').forEach((b) => {
+          b.onclick = () => {
+            curM.stamps.splice(Number(b.dataset.posDelStamp), 1);
+            renderPosMediaGrids(unitKey);
+          };
+        });
+      }
+    };
+
+    if (isAdmin) {
+      renderPosMediaGrids(state.settingsPosTab === 'AMSCT' ? 'AMSCT' : 'CDMS');
+
+      const handlePosMediaUpload = async (fileList, kind) => {
+        const unitKey = state.settingsPosTab === 'AMSCT' ? 'AMSCT' : 'CDMS';
+        const arr = kind === 'signature' ? posMediaDraft[unitKey].signatures : posMediaDraft[unitKey].stamps;
+        const remain = 10 - arr.length;
+        if (remain <= 0) {
+          return showToast(`Đơn vị ${unitKey} đã đủ tối đa 10 ${kind === 'signature' ? 'chữ ký' : 'con dấu'}! Hãy xoá bớt trước khi thêm.`, 'error', 3200);
+        }
+        const files = Array.from(fileList || []).slice(0, remain);
+        if (!files.length) return;
+        const processor = (window.CertificateBuilder && window.CertificateBuilder.processStampOrSignaturePng)
+          ? window.CertificateBuilder.processStampOrSignaturePng
+          : (f) => U.processSignatureImage(f, true);
+
+        let added = 0;
+        let firstPreview = '';
+        for (const f of files) {
+          try {
+            const png = await processor(f, kind);
+            arr.push(png);
+            if (!firstPreview) firstPreview = png;
+            added++;
+          } catch (err) {
+            showToast(`Lỗi xử lý tệp ${f.name}: ${err.message}`, 'error', 3200);
+          }
+        }
+        if (added > 0) {
+          await playUploadParticleAnimation(firstPreview, files[0].name, added, `Đã tải & tách nền ${added} ${kind === 'signature' ? 'chữ ký' : 'con dấu đỏ'}`);
+          renderPosMediaGrids(unitKey);
+          const extraNote = (fileList.length > remain) ? ` (chỉ nhận tối đa 10 mẫu/đơn vị)` : '';
+          showToast(`Đã thêm ${added} ${kind === 'signature' ? 'chữ ký' : 'con dấu'} cho ${unitKey}${extraNote}. Bấm Lưu để đồng bộ!`, 'success', 3000);
+        }
+      };
+
+      const addSigsBtn = root.querySelector('#posAddSigsBtn');
+      const sigFilesInp = root.querySelector('#posSigFilesInp');
+      if (addSigsBtn && sigFilesInp) {
+        addSigsBtn.onclick = () => sigFilesInp.click();
+        sigFilesInp.onchange = async () => {
+          await handlePosMediaUpload(sigFilesInp.files, 'signature');
+          sigFilesInp.value = '';
+        };
+      }
+      const clrSigsBtn = root.querySelector('#posClearSigsBtn');
+      if (clrSigsBtn) {
+        clrSigsBtn.onclick = () => {
+          const unitKey = state.settingsPosTab === 'AMSCT' ? 'AMSCT' : 'CDMS';
+          posMediaDraft[unitKey].signatures = [];
+          renderPosMediaGrids(unitKey);
+        };
+      }
+
+      const addStampsBtn = root.querySelector('#posAddStampsBtn');
+      const stampFilesInp = root.querySelector('#posStampFilesInp');
+      if (addStampsBtn && stampFilesInp) {
+        addStampsBtn.onclick = () => stampFilesInp.click();
+        stampFilesInp.onchange = async () => {
+          await handlePosMediaUpload(stampFilesInp.files, 'stamp');
+          stampFilesInp.value = '';
+        };
+      }
+      const clrStampsBtn = root.querySelector('#posClearStampsBtn');
+      if (clrStampsBtn) {
+        clrStampsBtn.onclick = () => {
+          const unitKey = state.settingsPosTab === 'AMSCT' ? 'AMSCT' : 'CDMS';
+          posMediaDraft[unitKey].stamps = [];
+          renderPosMediaGrids(unitKey);
+        };
+      }
+    }
+
     // V3.1 FIXED: Smooth in-place switching between CDMS & AMSCT without reopening/jumping modal scroll!
     root.querySelectorAll('#posUnitSeg [data-pos-unit]').forEach((btn) => {
       btn.onclick = () => {
@@ -6608,7 +6786,8 @@
           root.querySelector('#pos_accountant').value = nextPos.accountant || '';
           root.querySelector('#pos_treasurer').value = nextPos.treasurer || '';
           root.querySelector('#pos_specialist').value = nextPos.specialist || '';
-          root.querySelector('#savePositionsBtn').textContent = `💾 Lưu chức vụ (${targetUnit})`;
+          root.querySelector('#savePositionsBtn').textContent = `💾 Lưu chức vụ, chữ ký & con dấu (${targetUnit})`;
+          renderPosMediaGrids(targetUnit);
         } else {
           root.querySelector('#mem_pos_dir').value = nextPos.director || 'Chưa thiết lập';
           root.querySelector('#mem_pos_dep').value = nextPos.deputyDirector || 'Chưa thiết lập';
@@ -6618,18 +6797,35 @@
       };
     });
 
-    // Save Positions (Admin)
+    // Save Positions + 10 Signatures & 10 Stamps (Admin)
     const savePosBtn = root.querySelector('#savePositionsBtn');
     if (savePosBtn && isAdmin) {
       savePosBtn.onclick = async () => {
         const unitKey = state.settingsPosTab === 'AMSCT' ? 'AMSCT' : 'CDMS';
+        const dirName = root.querySelector('#pos_director').value.trim();
         state.positionsConfig[unitKey] = {
-          director: root.querySelector('#pos_director').value.trim(),
+          director: dirName,
           deputyDirector: root.querySelector('#pos_deputyDirector').value.trim(),
           accountant: root.querySelector('#pos_accountant').value.trim(),
           treasurer: root.querySelector('#pos_treasurer').value.trim(),
           specialist: root.querySelector('#pos_specialist').value.trim()
         };
+
+        // Đồng bộ kho 10 chữ ký & 10 con dấu đỏ vào state.certAssets[unitKey]
+        state.certAssets = state.certAssets || {};
+        const prevCA = state.certAssets[unitKey] || {};
+        const sigs = (posMediaDraft[unitKey].signatures || []).slice(0, 10);
+        const stps = (posMediaDraft[unitKey].stamps || []).slice(0, 10);
+        state.certAssets[unitKey] = {
+          ...prevCA,
+          signerName: prevCA.signerName || dirName || '',
+          signatures: sigs,
+          stamps: stps,
+          signature: sigs[0] || '',
+          stamp: stps[0] || '',
+          updatedAt: Date.now()
+        };
+
         ['tab1', 'tab2', 'tab3', 'tab4'].forEach((tid) => {
           const ed = state.editors[tid];
           if (!ed) return;
@@ -6638,8 +6834,13 @@
           });
         });
         await persistAll(true);
-        if (state.activeTab !== 'tab5' && state.activeTab !== 'tab6') renderFormTabWorkspace(state.activeTab);
-        showToast(`Đã lưu Mục chức vụ cho đơn vị ${unitKey}!`, 'success');
+        triggerImmediateSyncUp();
+        if (state.activeTab === 'tab6' && EXT && typeof EXT.refreshCertAssetsView === 'function') {
+          EXT.refreshCertAssetsView();
+        } else if (state.activeTab !== 'tab5' && state.activeTab !== 'tab6') {
+          renderFormTabWorkspace(state.activeTab);
+        }
+        showToast(`Đã lưu Chức vụ, ${sigs.length} chữ ký & ${stps.length} con dấu cho ${unitKey}!`, 'success', 2800);
       };
     }
 
@@ -6899,7 +7100,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.9.3').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.9.4').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
@@ -6929,7 +7130,17 @@
         saveQrHistoryItem,
         deleteQrHistoryItem,
         getCertAssets: () => state.certAssets || {},
-        saveCertUnitAssets
+        saveCertUnitAssets,
+        getPositionsConfig: () => state.positionsConfig || {},
+        openPositionsSettings: (unitKey) => {
+          if (!isCurrentUserAdmin()) {
+            showToast('Chỉ Quản trị viên mới có thể mở Cài đặt kho Chức vụ / Chữ ký / Con dấu.', 'info', 3000);
+            return;
+          }
+          state.settingsOpenSections.positions = true;
+          state.settingsPosTab = unitKey === 'AMSCT' ? 'AMSCT' : 'CDMS';
+          openSettingsModal();
+        }
       });
     }
     bindGlobalEvents();
