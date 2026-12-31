@@ -1,29 +1,22 @@
-# Quyết toán & Theo dõi Đào tạo — I OFFICE CDMS (V3.9.4)
+# Quyết toán & Theo dõi Đào tạo — I OFFICE CDMS (V3.9.5)
 
-Phiên bản **V3.9.4** nâng cấp toàn diện công cụ **Chứng chỉ chiêu sinh** với kho 10 chữ ký & 10 con dấu đỏ cho mỗi đơn vị ngay trong Cài đặt, tuỳ chọn số lượng ngẫu nhiên độc lập, thanh kéo căn chỉnh vị trí con dấu Trái ↔ Phải / Lên ↔ Xuống và tính năng **di chuột xem trước Font chữ trực tiếp như Microsoft Word**.
-
----
-
-## Những nâng cấp mới trong V3.9.4
-
-1. **Thanh kéo căn vị trí con dấu Trái ↔ Phải & Lên ↔ Xuống:**
-   - Ngay trong ô **Chữ ký & Con dấu đỏ** của mục Chứng chỉ, bổ sung thanh kéo **`◀ Trái / Phải ▶`** (`-35 mm` đến `+25 mm`) và **`▲ Lên / Xuống ▼`** (`-15 mm` đến `+15 mm`) cùng nút **`↺ Vị trí chuẩn`**, cập nhật tức thì trên bản xem trước A4 và áp dụng chính xác khi xuất PDF; bấm **Lưu & Đồng bộ** để ghi nhớ vị trí chuẩn riêng cho từng đơn vị.
-
-2. **Kho 10 Chữ ký & 10 Con dấu đỏ cho mỗi đơn vị trong `Cài đặt → 4. Mục chức vụ (CDMS & AMSCT)`:**
-   - Hỗ trợ tải lên (chọn nhiều ảnh cùng lúc) tối đa **10 chữ ký** và **10 con dấu đỏ** riêng cho từng đơn vị **CDMS** và **AMSCT**, tự động tách nền trắng giữ nguyên màu mực gốc.
-   - Bấm **`💾 Lưu chức vụ, chữ ký & con dấu`** để lưu và đồng bộ lên Google Sheets (`Code.gs` tách từng ảnh thành từng dòng `sig_0..sig_9` & `stamp_0..stamp_9`, không bao giờ vượt giới hạn ô).
-   - Khi chọn đơn vị ở mục **Chứng chỉ**, hệ thống tự động nhận diện và nạp ngay kho chữ ký, con dấu đỏ và tên Giám đốc đã lưu trong Cài đặt.
-
-3. **Tuỳ chọn số lượng ngẫu nhiên Chữ ký & Con dấu độc lập (2 chứng chỉ liền kề luôn khác nhau):**
-   - Trong ô **Chữ ký & Con dấu đỏ** ở mục Chứng chỉ, bạn có thể chọn riêng cho Chữ ký và Con dấu: **`Cố định (1 mẫu)`** (có ô chọn đích danh `Mẫu #1..#10`) hoặc **`Ngẫu nhiên 2..10 mẫu`** — ví dụ cố định 1 chữ ký và chỉ ngẫu nhiên 5 con dấu.
-   - Thuật toán chia túi ngẫu nhiên đảm bảo **2 chứng chỉ liền kề không bao giờ trùng chữ ký hay trùng con dấu**, hiển thị khớp 1-1 giữa bản xem trước từng trang và file PDF xuất hàng loạt.
-
-4. **Xem trước Font chữ trực tiếp khi di chuột (như Microsoft Word) & Gọn giao diện:**
-   - Đã xoá ô hướng dẫn dài ở đầu mục Chứng chỉ.
-   - Danh sách chọn font chữ (cả trên thanh *Định dạng chữ* lẫn ô chọn nhanh tên học viên) hỗ trợ **di chuột tới font nào là biểu mẫu A4 bên phải tự đổi ngay sang font đó** (kèm ô tìm nhanh và phím mũi tên `↑ / ↓`); di chuột ra ngoài hoặc nhấn `Esc` sẽ trả về font cũ, bấm chuột để chốt chọn.
+Phiên bản **V3.9.5** chuẩn hoá mặc định vị trí con dấu đỏ theo đúng quy định văn thư (**chùm lên 1/3 chữ ký phía bên trái**) và nâng cấp cơ chế tạo khác biệt tự nhiên cho các chứng chỉ liền kề.
 
 ---
 
-## Cách cập nhật lên V3.9.4
-1. Giải nén **`quyet-toan-dao-tao-v3.9.4.zip`** và đẩy đè toàn bộ **22 tệp** lên GitHub → Cloudflare Pages tự triển khai (~30–60 giây).
-2. **Cập nhật tệp `google-apps-script/Code.gs`** lên Google Apps Script (*Triển khai → Quản lý các lần triển khai → Chỉnh sửa → Phiên bản mới → Triển khai*) để kích hoạt lưu & đồng bộ trọn bộ 10 chữ ký + 10 con dấu đỏ cho mỗi đơn vị qua bảng `CertAssets`.
+## Những nâng cấp trong V3.9.5
+
+1. **Vị trí đóng dấu mặc định chuẩn quy định văn thư (`-21,0 mm` / `-2,5 mm` / `36 mm`):**
+   - Đặt mặc định **`◀ Trái / Phải ▶ = -21,0 mm`**, **`▲ Lên / Xuống ▼ = -2,5 mm`**, **`Cỡ con dấu = 36 mm`** giúp con dấu đỏ chùm chính xác lên **1/3 bên trái chữ ký** và cân đối phía trên họ tên người ký.
+   - Tự động nâng cấp nếu tài khoản đang lưu mốc mặc định cũ (`-11 mm`, `0 mm`) của V3.9.4 (giữ nguyên nếu bạn đã tinh chỉnh toạ độ riêng khác); bấm **`↺ Vị trí chuẩn (1/3 trái)`** bất cứ lúc nào để đưa nhanh về mốc chuẩn.
+
+2. **Đảm bảo con dấu trên các chứng chỉ liền kề luôn khác nhau tự nhiên (kể cả khi chỉ dùng 1 con dấu):**
+   - **Đổi ngẫu nhiên ảnh con dấu & chữ ký không trùng liền kề** (từ kho tối đa 10 chữ ký & 10 con dấu mỗi đơn vị).
+   - **Tự động tạo vi biến đổi theo chuỗi (`buildStampVariationSequence`):** mỗi chứng chỉ liền kề tự động đảo hướng dịch trái/phải khoảng **±1 mm**, dịch lên/xuống **±0,5–0,8 mm**, hơi xoay nhẹ **theo/ngược chiều kim đồng hồ** (`±1,1°–3,6°`, tương đương xê dịch vành dấu `~0,4–1,1 mm`) và thay đổi nhẹ độ đậm mực (`0,90–0,98`) — luôn nằm gọn trong chuẩn đè 1/3 trái chữ ký.
+   - Đồng bộ tuyệt đối **1-1** giữa bản xem trước A4 và file PDF xuất hàng loạt.
+
+---
+
+## Cách cập nhật lên V3.9.5
+1. Giải nén **`quyet-toan-dao-tao-v3.9.5.zip`** và đẩy đè toàn bộ **22 tệp** lên GitHub → Cloudflare Pages tự triển khai (~30–60 giây), sau đó nhấn **`Ctrl + F5`** (máy tính) hoặc tải lại trang (điện thoại).
+2. *(Nếu bạn đã cập nhật `Code.gs` ở V3.9.4 thì không bắt buộc phải thao tác lại trên Google Apps Script; nếu chưa cập nhật từ V3.9.4 thì hãy cập nhật `Code.gs` phiên bản mới để đồng bộ kho 10 chữ ký & 10 con dấu đỏ).*

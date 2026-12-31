@@ -1,5 +1,5 @@
 {
-  "version": "3.9.4",
+  "version": "3.9.5",
   "buildDate": "2026-12-31",
-  "notes": "V3.9.4: Bổ sung thanh kéo chỉnh vị trí con dấu Trái ↔ Phải và Lên ↔ Xuống ở mục Chứng chỉ; nâng cấp Cài đặt → Mục chức vụ (CDMS & AMSCT) cho phép tải lên & lưu tối đa 10 chữ ký và 10 con dấu đỏ cho mỗi đơn vị (tự tách nền, đồng bộ 2 chiều qua Google Sheets); khi tạo chứng chỉ tự nhận diện kho chữ ký/con dấu theo đơn vị, cho phép chọn Cố định (1 mẫu) hoặc Ngẫu nhiên bao nhiêu chữ ký/con dấu tuỳ ý (đảm bảo 2 chứng chỉ liền kề luôn khác nhau); xoá ô hướng dẫn phía trên mục Chứng chỉ; nâng cấp danh sách chọn Font chữ hỗ trợ xem trước trực tiếp (Live Hover Preview) như Microsoft Word — di chuột tới font nào biểu mẫu tự đổi ngay tới đó."
+  "notes": "V3.9.5: Căn chỉnh mặc định vị trí con dấu đỏ chuẩn quy định văn thư (chùm lên 1/3 chữ ký phía bên trái: Trái/Phải -21,0 mm, Lên/Xuống -2,5 mm, Cỡ 36 mm — tự động nâng cấp từ mốc mặc định cũ -11/0); nâng cấp thuật toán ngẫu nhiên con dấu liền kề đảm bảo 2 chứng chỉ liên tiếp luôn khác nhau tự nhiên (kết hợp đổi ngẫu nhiên mẫu con dấu/chữ ký + dịch trái/phải ~±1 mm + lên/xuống ~±0,7 mm + xoay nhẹ theo/ngược chiều kim đồng hồ ~0,4–1,1 mm ở viền dấu + độ đậm mực), đồng bộ 1-1 giữa bản xem trước A4 và file PDF xuất hàng loạt."
 }
