@@ -26,12 +26,19 @@ window.CertificateBuilder = (() => {
 
   // CHÚ Ý: TUYỆT ĐỐI CHỈ DÙNG DẤU NHÁY ĐƠN (') TRONG cssFamily ĐỂ KHÔNG BAO GIỜ PHÁ THUỘC TÍNH style="..." CỦA HTML!
   const BUILTIN_FONT_OPTIONS = [
-    // 1. Thư pháp & kiểu .Vn* (Unicode chuẩn — hiển thị giống nhau trên mọi PC, điện thoại)
-    { id: 'vn_script', group: 'Font thư pháp & kiểu .Vn* (Unicode — mọi máy)', label: '.VnCommercial Script (Thư pháp)', cssFamily: "'Great Vibes', 'Dancing Script', cursive", loadName: 'Great Vibes', defaultWeight: 400, sizeScale: 1.32 },
-    { id: 'dancing_script', group: 'Font thư pháp & kiểu .Vn* (Unicode — mọi máy)', label: 'Dancing Script (Viết tay mềm)', cssFamily: "'Dancing Script', cursive", loadName: 'Dancing Script', defaultWeight: 700, sizeScale: 1.18 },
-    { id: 'charm', group: 'Font thư pháp & kiểu .Vn* (Unicode — mọi máy)', label: 'Charm (Viết tay nghiêng)', cssFamily: "'Charm', 'Dancing Script', cursive", loadName: 'Charm', defaultWeight: 700, sizeScale: 1.12 },
-    { id: 'pacifico', group: 'Font thư pháp & kiểu .Vn* (Unicode — mọi máy)', label: 'Pacifico (Viết tay đậm)', cssFamily: "'Pacifico', 'Dancing Script', cursive", loadName: 'Pacifico', defaultWeight: 400, sizeScale: 0.94 },
-    { id: 'vn_time', group: 'Font thư pháp & kiểu .Vn* (Unicode — mọi máy)', label: '.VnTime (Có chân cổ điển)', cssFamily: "'Tinos', 'Times New Roman', Times, serif", loadName: 'Tinos', defaultWeight: 700, sizeScale: 1.0 },
+    // 1. Font viết tay thư pháp & kiểu .Vn* (Unicode chuẩn — đủ dấu tiếng Việt trên mọi PC & điện thoại)
+    { id: 'vn_script', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: '.VnCommercial Script (Thư pháp cổ điển)', cssFamily: "'Great Vibes', 'Dancing Script', cursive", loadName: 'Great Vibes', defaultWeight: 400, sizeScale: 1.32, singleWeight400: true },
+    { id: 'imperial_script', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: 'Imperial Script (Thư pháp nghiêng kiểu .Vn)', cssFamily: "'Imperial Script', 'Great Vibes', cursive", loadName: 'Imperial Script', defaultWeight: 400, sizeScale: 1.38, singleWeight400: true },
+    { id: 'corinthia', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: 'Corinthia (Thư pháp thanh thoát)', cssFamily: "'Corinthia', 'Great Vibes', cursive", loadName: 'Corinthia', defaultWeight: 700, sizeScale: 1.36 },
+    { id: 'montecarlo', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: 'MonteCarlo (Thư pháp giấy khen trang trọng)', cssFamily: "'MonteCarlo', 'Great Vibes', cursive", loadName: 'MonteCarlo', defaultWeight: 400, sizeScale: 1.34, singleWeight400: true },
+    { id: 'beau_rivage', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: 'Beau Rivage (Thư pháp bút máy nghiêng)', cssFamily: "'Beau Rivage', 'Great Vibes', cursive", loadName: 'Beau Rivage', defaultWeight: 400, sizeScale: 1.32, singleWeight400: true },
+    { id: 'allura', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: 'Allura (Thư pháp bay bổng mềm mại)', cssFamily: "'Allura', 'Great Vibes', cursive", loadName: 'Allura', defaultWeight: 400, sizeScale: 1.34, singleWeight400: true },
+    { id: 'style_script', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: 'Style Script (Viết tay nghiêng rõ dấu)', cssFamily: "'Style Script', 'Dancing Script', cursive", loadName: 'Style Script', defaultWeight: 400, sizeScale: 1.24, singleWeight400: true },
+    { id: 'dancing_script', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: 'Dancing Script (Viết tay mềm mại)', cssFamily: "'Dancing Script', cursive", loadName: 'Dancing Script', defaultWeight: 700, sizeScale: 1.18 },
+    { id: 'charm', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: 'Charm (Viết tay nghiêng cổ điển)', cssFamily: "'Charm', 'Dancing Script', cursive", loadName: 'Charm', defaultWeight: 700, sizeScale: 1.12 },
+    { id: 'pacifico', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: 'Pacifico (Viết tay nét cọ đậm)', cssFamily: "'Pacifico', 'Dancing Script', cursive", loadName: 'Pacifico', defaultWeight: 400, sizeScale: 0.94, singleWeight400: true },
+    { id: 'sriracha', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: 'Sriracha (Viết tay bút dạ rõ chữ)', cssFamily: "'Sriracha', 'Dancing Script', cursive", loadName: 'Sriracha', defaultWeight: 400, sizeScale: 0.98, singleWeight400: true },
+    { id: 'vn_time', group: 'Font viết tay thư pháp kiểu VN (Unicode — chuẩn tiếng Việt)', label: '.VnTime (Có chân cổ điển)', cssFamily: "'Tinos', 'Times New Roman', Times, serif", loadName: 'Tinos', defaultWeight: 700, sizeScale: 1.0 },
 
     // 2. Font gốc máy tính Windows TCVN3 (tự nhận diện nếu máy đang cài)
     { id: 'vn_script_local', group: 'Font gốc Windows TCVN3 (cần đã cài trên PC)', label: '.VnCommercial Script (Gốc máy tính)', localFontName: '.VnCommercial Script', isLegacyTcvn3: true, cssFamily: "'.VnCommercial Script', 'Great Vibes', 'Dancing Script', cursive", fallbackCssFamily: "'Great Vibes', 'Dancing Script', cursive", loadName: 'Great Vibes', defaultWeight: 400, sizeScale: 1.08, fallbackSizeScale: 1.32 },
@@ -353,7 +360,7 @@ window.CertificateBuilder = (() => {
 
   async function ensureFontsLoadedForCert() {
     await loadCustomFontsFromDB();
-    if (!document.fonts || !document.fonts.load) return;
+    if (!document.fonts || !document.fonts.load) return false;
     const loads = [];
     const seen = new Set();
     Object.values(certState.styles).forEach((s) => {
@@ -361,14 +368,21 @@ window.CertificateBuilder = (() => {
       const target = fObj.isCustom ? fObj.familyRaw : (fObj.loadName || '');
       if (!target || seen.has(target)) return;
       seen.add(target);
-      loads.push(document.fonts.load(`400 28px '${target}'`).catch(() => null));
-      loads.push(document.fonts.load(`700 28px '${target}'`).catch(() => null));
-      loads.push(document.fonts.load(`italic 700 28px '${target}'`).catch(() => null));
+      const alreadyReady = document.fonts.check ? document.fonts.check(`400 28px '${target}'`) : false;
+      if (!alreadyReady) {
+        loads.push(document.fonts.load(`400 28px '${target}'`).catch(() => null));
+        if (!fObj.singleWeight400) {
+          loads.push(document.fonts.load(`700 28px '${target}'`).catch(() => null));
+          loads.push(document.fonts.load(`italic 700 28px '${target}'`).catch(() => null));
+        }
+      }
     });
+    if (loads.length === 0) return false;
     await Promise.race([
       Promise.allSettled(loads),
       new Promise((res) => setTimeout(res, 3500))
     ]);
+    return true;
   }
 
   // ==================== STATE & DEFAULT DATE PIN ====================
@@ -503,14 +517,66 @@ window.CertificateBuilder = (() => {
             if (d[i] < 20) { hasAlphaZero = true; break; }
           }
           if (!hasAlphaZero) {
-            for (let i = 0; i < d.length; i += 4) {
-              const r = d[i], g = d[i + 1], b = d[i + 2];
-              const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-              const sat = Math.max(r, g, b) - Math.min(r, g, b);
-              if (lum > 218 && sat < 28) d[i + 3] = 0;
-              else if (lum > 180 && sat < 24) d[i + 3] = Math.max(0, Math.min(255, Math.round(((218 - lum) / 38) * d[i + 3])));
+            // Lấy mẫu màu nền giấy thực tế từ 4 viền ngoài (xử lý sạch cả nền trắng tinh lẫn ảnh chụp giấy hơi ngả vàng/xám!)
+            const padX = Math.max(4, Math.round(w * 0.08));
+            const padY = Math.max(4, Math.round(h * 0.08));
+            const stepX = Math.max(1, Math.floor(w / 40));
+            const stepY = Math.max(1, Math.floor(h / 40));
+            const sR = [], sG = [], sB = [];
+            for (let y = 0; y < h; y += stepY) {
+              for (let x = 0; x < w; x += stepX) {
+                if (x < padX || x >= w - padX || y < padY || y >= h - padY) {
+                  const p = (y * w + x) * 4;
+                  sR.push(d[p]); sG.push(d[p + 1]); sB.push(d[p + 2]);
+                }
+              }
             }
-            ctx.putImageData(imgData, 0, 0);
+            const pct75 = (arr) => {
+              if (!arr.length) return 255;
+              arr.sort((a, b) => a - b);
+              return arr[Math.floor(arr.length * 0.75)];
+            };
+            const bgR = pct75(sR), bgG = pct75(sG), bgB = pct75(sB);
+            const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+
+            if (bgLum > 145) {
+              if (kind === 'stamp') {
+                // Con dấu đỏ: bảo vệ tuyệt đối nét mực đỏ/hồng đậm, xoá sạch nền trắng/giấy kể cả vùng trắng bên trong vòng tròn dấu!
+                const lumFloor = Math.min(bgLum - 28, 210);
+                const softFloor = Math.min(bgLum - 45, 195);
+                for (let i = 0; i < d.length; i += 4) {
+                  const r = d[i], g = d[i + 1], b = d[i + 2];
+                  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                  const sat = Math.max(r, g, b) - Math.min(r, g, b);
+                  const redness = r - Math.max(g, b);
+                  const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
+                  if (redness < 14 && (distBg < 42 || (lum > lumFloor && sat < 34))) {
+                    d[i + 3] = 0;
+                  } else if (redness < 32 && lum > softFloor && distBg < 68) {
+                    const tRed = Math.max(0, Math.min(1, (redness - 10) / 24));
+                    const tDist = Math.max(0, Math.min(1, (distBg - 30) / 42));
+                    d[i + 3] = Math.round(Math.max(tRed, tDist) * d[i + 3]);
+                  }
+                }
+              } else {
+                // Chữ ký: bảo vệ toàn bộ nét mực xanh/đen gốc, tự xoá nền giấy trắng/xám/hơi tối với biên khử răng cưa mượt!
+                const lumCut = Math.max(145, Math.min(220, bgLum - 24));
+                for (let i = 0; i < d.length; i += 4) {
+                  const r = d[i], g = d[i + 1], b = d[i + 2];
+                  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                  const sat = Math.max(r, g, b) - Math.min(r, g, b);
+                  const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
+                  if ((distBg < 36 && lum > lumCut - 10) || (lum > lumCut + 8 && sat < 30)) {
+                    d[i + 3] = 0;
+                  } else if (lum > lumCut - 36 && sat < 36 && distBg < 72) {
+                    const tLum = Math.max(0, Math.min(1, (lumCut + 8 - lum) / 44));
+                    const tDist = Math.max(0, Math.min(1, (distBg - 28) / 44));
+                    d[i + 3] = Math.round(Math.max(tLum, tDist) * d[i + 3]);
+                  }
+                }
+              }
+              ctx.putImageData(imgData, 0, 0);
+            }
           }
 
           const fd = ctx.getImageData(0, 0, w, h).data;
@@ -1103,7 +1169,7 @@ window.CertificateBuilder = (() => {
     return `${shortName} • ${s.sizePt}pt${flags ? ` • ${flags}` : ''}`;
   }
 
-  function renderWordToolbarHtml() {
+  function renderWordToolbarInnerHtml() {
     const activeKey = certState.activeStyleBlock || 'student';
     const cur = certState.styles[activeKey] || DEFAULT_BLOCK_STYLES.student;
     const fObj = getFontOptionById(cur.fontId);
@@ -1111,7 +1177,6 @@ window.CertificateBuilder = (() => {
     const swatches = [BLUE_INK, '#111111', '#dc2626', '#1d4ed8', '#047857'];
 
     return `
-      <div class="cert-word-toolbar" id="certWordToolbar">
         <div class="cert-wt-head">
           <strong>🅰 Định dạng chữ (như trên Word)</strong>
           <div style="display:inline-flex;gap:5px;flex-wrap:wrap;">
@@ -1165,8 +1230,11 @@ window.CertificateBuilder = (() => {
           ${customFonts.length > 0 ? `<button type="button" class="btn btn-xs btn-danger" id="certManageCustomFontsBtn">Quản lý font (${customFonts.length})</button>` : ''}
         </div>
         ${localMissing ? `<div class="cert-wt-warn">ℹ️ Thiết bị này chưa cài <strong>${U().escapeHtml(fObj.localFontName)}</strong> gốc — đang tự dùng bản Unicode tương đương để không lỗi chữ.</div>` : ''}
-      </div>
     `;
+  }
+
+  function renderWordToolbarHtml() {
+    return `<div class="cert-word-toolbar" id="certWordToolbar">${renderWordToolbarInnerHtml()}</div>`;
   }
 
   // ==================== GIAO DIỆN 2 CỘT ====================
@@ -1218,6 +1286,7 @@ window.CertificateBuilder = (() => {
           <strong>🖋 Chữ ký &amp; Con dấu đỏ — Đơn vị ${U().escapeHtml(certState.unitKey)}</strong>
           <button type="button" class="btn btn-xs btn-success" id="certSaveUnitAssetsBtn">☁ Lưu &amp; Đồng bộ máy chủ</button>
         </div>
+        <div class="field-hint" style="margin:-4px 0 8px;">✓ Tự động tách nền trắng (cả ảnh scan lẫn ảnh chụp giấy) &amp; giữ nguyên màu mực chữ ký, con dấu đỏ</div>
         <div class="cert-assets-grid">
           <div class="cert-asset-slot">
             <div class="cert-asset-thumb" id="certSigPreviewBox">
@@ -1356,10 +1425,25 @@ window.CertificateBuilder = (() => {
   }
 
   function refreshLiveCertPreview(containerEl) {
+    const rightBox = document.getElementById('extRightPreviewScroll');
+    const leftPane = document.getElementById('splitLeftPane');
+    const savedRightTop = rightBox ? rightBox.scrollTop : 0;
+    const savedLeftTop = leftPane ? leftPane.scrollTop : 0;
+    const savedWinY = window.scrollY || document.documentElement.scrollTop || 0;
+
     const host = containerEl.querySelector('#certLivePreviewHost');
     if (host) {
+      const prevH = host.offsetHeight;
+      if (prevH > 0) host.style.minHeight = `${prevH}px`;
       host.innerHTML = renderCertificatePageHtml(certState.previewPageIdx, true);
       bindPreviewBlockClicks(host, containerEl);
+      if (rightBox && savedRightTop > 0) rightBox.scrollTop = savedRightTop;
+      requestAnimationFrame(() => {
+        host.style.minHeight = '';
+        if (rightBox && savedRightTop > 0) rightBox.scrollTop = savedRightTop;
+        if (leftPane && savedLeftTop > 0) leftPane.scrollTop = savedLeftTop;
+        if (savedWinY > 0 && window.innerWidth <= 1120) window.scrollTo(0, savedWinY);
+      });
     }
     const students = getStudentList();
     const totalPages = Math.max(1, Math.ceil(students.length / certState.perPage));
@@ -1373,20 +1457,24 @@ window.CertificateBuilder = (() => {
     if (nextBtn) nextBtn.disabled = certState.previewPageIdx >= totalPages - 1;
     const expBtn = containerEl.querySelector('#certExportPdfBtn');
     if (expBtn) expBtn.textContent = `📕 Xuất PDF chứng chỉ (${students.length} bản • ${totalPages} trang)`;
-    // Cập nhật nhãn badge mini trên các ô nhập
     containerEl.querySelectorAll('[data-wt-jump]').forEach((b) => {
       b.textContent = `🅰 ${getStyleSummaryBadge(b.dataset.wtJump)}`;
     });
   }
 
   function updateToolbarDomOnly(containerEl) {
+    const leftPane = document.getElementById('splitLeftPane');
+    const savedLeftTop = leftPane ? leftPane.scrollTop : 0;
+    const savedWinY = window.scrollY || document.documentElement.scrollTop || 0;
     const tb = containerEl.querySelector('#certWordToolbar');
     if (tb) {
-      tb.outerHTML = renderWordToolbarHtml();
+      tb.innerHTML = renderWordToolbarInnerHtml();
       bindWordToolbarEvents(containerEl);
     }
     const qSel = containerEl.querySelector('#certQuickStudentFontSel');
     if (qSel) qSel.value = certState.styles.student.fontId;
+    if (leftPane && savedLeftTop > 0) leftPane.scrollTop = savedLeftTop;
+    if (savedWinY > 0 && window.innerWidth <= 1120) window.scrollTo(0, savedWinY);
   }
 
   function bindPreviewBlockClicks(host, containerEl) {
@@ -1397,11 +1485,6 @@ window.CertificateBuilder = (() => {
         certState.activeStyleBlock = el.dataset.certPick;
         updateToolbarDomOnly(containerEl);
         refreshLiveCertPreview(containerEl);
-        const tb = containerEl.querySelector('#certWordToolbar');
-        if (tb) {
-          const lp = document.getElementById('splitLeftPane');
-          if (lp && lp.scrollTop > 220) tb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
       };
     });
   }
@@ -1415,7 +1498,7 @@ window.CertificateBuilder = (() => {
       saveStylesLocal();
       refresh();
       if (shouldReloadFont) {
-        ensureFontsLoadedForCert().then(() => refresh());
+        ensureFontsLoadedForCert().then((didLoad) => { if (didLoad) refresh(); });
       }
     };
 
@@ -1433,9 +1516,9 @@ window.CertificateBuilder = (() => {
         const nextId = fontSel.value;
         const fObj = getFontOptionById(nextId);
         cur.fontId = nextId;
-        // Khi đổi sang font thư pháp mảnh (như Great Vibes), tự đặt bold hợp lý theo defaultWeight của font
-        if (fObj.defaultWeight !== undefined && ['vn_script', 'pacifico', 'vn_script_local'].includes(nextId)) {
-          cur.bold = fObj.defaultWeight >= 600;
+        // Khi đổi sang font thư pháp 1 nét (400-only), tự tắt In đậm để nét chữ uốn mềm chuẩn không bị nhoè
+        if (fObj.singleWeight400 || nextId === 'vn_script_local') {
+          cur.bold = false;
         }
         if (activeKey === 'student' && certState.syncPrefixWithStudent) {
           certState.styles.prefix.fontId = nextId;
@@ -1655,9 +1738,9 @@ window.CertificateBuilder = (() => {
   function bindEvents(containerEl, rerenderAll) {
     const refresh = () => refreshLiveCertPreview(containerEl);
 
-    // Tải sẵn custom fonts & Google Fonts đang dùng rồi vẽ lại preview ngay khi sẵn sàng
-    ensureFontsLoadedForCert().then(() => {
-      if (document.getElementById('certLivePreviewHost')) refresh();
+    // Tải sẵn custom fonts & Google Fonts đang dùng (chỉ vẽ lại preview nếu có font mới vừa tải xong)
+    ensureFontsLoadedForCert().then((didLoadNew) => {
+      if (didLoadNew && document.getElementById('certLivePreviewHost')) refresh();
     });
 
     bindWordToolbarEvents(containerEl);
@@ -1745,8 +1828,8 @@ window.CertificateBuilder = (() => {
         const fid = quickStudFontSel.value;
         const fObj = getFontOptionById(fid);
         certState.styles.student.fontId = fid;
-        if (fObj.defaultWeight !== undefined && ['vn_script', 'pacifico', 'vn_script_local'].includes(fid)) {
-          certState.styles.student.bold = fObj.defaultWeight >= 600;
+        if (fObj.singleWeight400 || fid === 'vn_script_local') {
+          certState.styles.student.bold = false;
         }
         if (certState.syncPrefixWithStudent) {
           certState.styles.prefix.fontId = fid;
@@ -1756,7 +1839,7 @@ window.CertificateBuilder = (() => {
         saveStylesLocal();
         updateToolbarDomOnly(containerEl);
         refresh();
-        ensureFontsLoadedForCert().then(() => refresh());
+        ensureFontsLoadedForCert().then((didLoad) => { if (didLoad) refresh(); });
       };
     }
     const prefSel = containerEl.querySelector('#certPrefixSel');
@@ -1908,9 +1991,36 @@ window.CertificateBuilder = (() => {
     applyUnitDefaultsToState(certState.unitKey);
   }
 
+  function refreshAssetsInPlace(containerEl) {
+    if (!containerEl) return;
+    const asset = getUnitSavedAsset(certState.unitKey);
+    const sigBox = containerEl.querySelector('#certSigPreviewBox');
+    if (sigBox) {
+      sigBox.innerHTML = asset.signature
+        ? `<img src="${asset.signature}" alt="Chữ ký" />`
+        : `<span class="field-hint">Chưa có chữ ký</span>`;
+    }
+    const stampBox = containerEl.querySelector('#certStampPreviewBox');
+    if (stampBox) {
+      stampBox.innerHTML = asset.stamp
+        ? `<img src="${asset.stamp}" alt="Con dấu đỏ" />`
+        : `<span class="field-hint">Chưa có con dấu đỏ</span>`;
+    }
+    const syncFieldIfIdle = (sel, val) => {
+      const el = containerEl.querySelector(sel);
+      if (el && document.activeElement !== el && el.value !== val) el.value = val;
+    };
+    syncFieldIfIdle('#certUnitLine1Inp', certState.unitLine1 || '');
+    syncFieldIfIdle('#certUnitLine2Inp', certState.unitLine2 || '');
+    syncFieldIfIdle('#certSignerTitleInp', certState.signerTitle || '');
+    syncFieldIfIdle('#certSignerNameInp', certState.signerName || '');
+    refreshLiveCertPreview(containerEl);
+  }
+
   return {
     init,
     onRemoteAssetsSynced,
+    refreshAssetsInPlace,
     renderLeftControls,
     renderRightPreview,
     bindEvents,

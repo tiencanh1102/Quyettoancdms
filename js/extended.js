@@ -2435,10 +2435,15 @@ window.ExtendedTools = (() => {
       certPreviewObserver = null;
     }
     if (!scrollBox) return;
+    let lastZoom = 0;
     const recalc = () => {
       const avail = Math.max(260, scrollBox.clientWidth - 36);
       const z = Math.max(0.38, Math.min(1.05, avail / 794));
+      if (Math.abs(z - lastZoom) < 0.015) return;
+      const savedTop = scrollBox.scrollTop;
+      lastZoom = z;
       scrollBox.style.setProperty('--cert-zoom', z.toFixed(3));
+      if (savedTop > 0) scrollBox.scrollTop = savedTop;
     };
     recalc();
     if (window.ResizeObserver) {
@@ -2447,21 +2452,33 @@ window.ExtendedTools = (() => {
     }
   }
 
-  function renderWorkspace(containerEl) {
+  let lastRenderedSubTab = null;
+
+  function renderWorkspace(containerEl, opts = {}) {
     if (!containerEl) return;
     lastContainerEl = containerEl;
     ensureCriticalStylesLoaded();
     const sub = extState.subTab;
+    const isSameSub = (lastRenderedSubTab === sub) && !opts.resetScroll;
+
+    // Giữ nguyên vị trí cuộn của cả 2 cột và cửa sổ trình duyệt (cả máy tính lẫn điện thoại!)
+    const prevLeftPane = isSameSub ? document.getElementById('splitLeftPane') : null;
+    const prevLeftScroll = prevLeftPane ? prevLeftPane.scrollTop : 0;
+    const prevRightBox = isSameSub ? document.getElementById('extRightPreviewScroll') : null;
+    const prevRightScroll = prevRightBox ? prevRightBox.scrollTop : 0;
+    const prevWinScrollY = isSameSub ? (window.scrollY || document.documentElement.scrollTop || 0) : 0;
+    lastRenderedSubTab = sub;
+
     const leftPct = hostCallbacks.getSplitLeftPct ? hostCallbacks.getSplitLeftPct() : 52;
     const CERT = window.CertificateBuilder;
 
-    const previewTitleMap = {
-      cccd: 'Xem trước Biểu mẫu A4 CCCD (210 × 297 mm)',
-      diploma: 'Xem trước Văn bằng / Chứng chỉ A4 ngang',
-      cert: 'Xem trước Chứng chỉ chiêu sinh A4 (210 × 297 mm)',
-      qr: 'Xem trước khung Mã QR (PNG 1600px)'
+    const toolMetaMap = {
+      cccd: { title: 'Ảnh CCCD', icon: ICO.card, preview: 'Xem trước Biểu mẫu A4 CCCD (210 × 297 mm)' },
+      diploma: { title: 'Bằng cấp', icon: ICO.diploma, preview: 'Xem trước Văn bằng / Chứng chỉ A4 ngang' },
+      cert: { title: 'Chứng chỉ chiêu sinh', icon: ICO.cert, preview: 'Xem trước Chứng chỉ chiêu sinh A4 (210 × 297 mm)' },
+      qr: { title: 'Tạo mã QR', icon: ICO.qr, preview: 'Xem trước khung Mã QR (PNG 1600px)' }
     };
-    const previewTitle = previewTitleMap[sub] || previewTitleMap.cccd;
+    const meta = toolMetaMap[sub] || toolMetaMap.cccd;
 
     const leftBodyHtml = sub === 'cccd'
       ? renderCccdLeftControls()
@@ -2480,13 +2497,8 @@ window.ExtendedTools = (() => {
         <div class="split-left-pane" id="splitLeftPane">
           <div class="glass-panel workspace-card ext-hero-card">
             <div class="card-header-bar">
-              <h2 class="card-title ext-gradient-title">Chức năng mở rộng</h2>
-              <div class="seg-control ext-subtab-seg" id="extSubTabSeg">
-                <button type="button" class="seg-btn ${sub === 'cccd' ? 'active' : ''}" data-extsub="cccd">${ICO.card} Ảnh CCCD</button>
-                <button type="button" class="seg-btn ${sub === 'diploma' ? 'active' : ''}" data-extsub="diploma">${ICO.diploma} Bằng cấp</button>
-                <button type="button" class="seg-btn ${sub === 'cert' ? 'active' : ''}" data-extsub="cert">${ICO.cert} Tạo chứng chỉ</button>
-                <button type="button" class="seg-btn ${sub === 'qr' ? 'active' : ''}" data-extsub="qr">${ICO.qr} Tạo mã QR</button>
-              </div>
+              <h2 class="card-title ext-gradient-title">${meta.icon} ${meta.title}</h2>
+              <span class="ext-section-pill">Mở rộng</span>
             </div>
             <div id="extSubLeftBody">${leftBodyHtml}</div>
           </div>
@@ -2498,7 +2510,7 @@ window.ExtendedTools = (() => {
         <div class="glass-panel split-right-pane" id="splitRightPane">
           <div class="card-header-bar" style="margin-bottom:10px;padding-bottom:8px;flex-shrink:0;">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h3 class="card-title" style="font-size:14.5px;">${previewTitle}</h3>
+              <h3 class="card-title" style="font-size:14.5px;">${meta.preview}</h3>
               <button type="button" class="view-expand-btn" id="extViewZoomBtn" title="Phóng to nổi để zoom xem chi tiết">
                 ${ICO.eye} <span>View</span>
               </button>
@@ -2513,13 +2525,6 @@ window.ExtendedTools = (() => {
       hostCallbacks.bindSplitResizer();
     }
 
-    containerEl.querySelectorAll('#extSubTabSeg [data-extsub]').forEach((btn) => {
-      btn.onclick = () => {
-        extState.subTab = btn.dataset.extsub;
-        renderWorkspace(containerEl);
-      };
-    });
-
     const zoomBtn = containerEl.querySelector('#extViewZoomBtn');
     if (zoomBtn) zoomBtn.onclick = () => openZoomedA4Preview(sub);
     const mobZoomBtn = containerEl.querySelector('#extMobZoomBtn');
@@ -2533,6 +2538,20 @@ window.ExtendedTools = (() => {
       attachCertPreviewZoom(containerEl.querySelector('#extRightPreviewScroll'));
       CERT.bindEvents(containerEl, () => renderWorkspace(containerEl));
     } else bindQrEvents(containerEl);
+
+    if (isSameSub) {
+      const restoreAllScrolls = () => {
+        const newLeft = document.getElementById('splitLeftPane');
+        if (newLeft && prevLeftScroll > 0) newLeft.scrollTop = prevLeftScroll;
+        const newRight = document.getElementById('extRightPreviewScroll');
+        if (newRight && prevRightScroll > 0) newRight.scrollTop = prevRightScroll;
+        if (prevWinScrollY > 0 && window.innerWidth <= 1120) {
+          window.scrollTo(0, prevWinScrollY);
+        }
+      };
+      restoreAllScrolls();
+      requestAnimationFrame(restoreAllScrolls);
+    }
   }
 
   // ==================== 12. EVENT BINDERS ====================
@@ -3014,17 +3033,29 @@ window.ExtendedTools = (() => {
     }
   }
 
+  function setSubTab(subId) {
+    if (['cccd', 'diploma', 'cert', 'qr'].includes(subId)) {
+      extState.subTab = subId;
+    }
+  }
+
   function refreshCertAssetsView() {
-    if (window.CertificateBuilder && typeof window.CertificateBuilder.onRemoteAssetsSynced === 'function') {
-      window.CertificateBuilder.onRemoteAssetsSynced();
+    const CERT = window.CertificateBuilder;
+    if (!CERT) return;
+    if (typeof CERT.onRemoteAssetsSynced === 'function') {
+      CERT.onRemoteAssetsSynced();
     }
     if (extState.subTab === 'cert' && lastContainerEl) {
-      renderWorkspace(lastContainerEl);
+      // Luôn cập nhật tại chỗ (in-place) khi đồng bộ từ máy chủ — tuyệt đối KHÔNG phá DOM gây nhảy cuộn lên đầu trang!
+      if (typeof CERT.refreshAssetsInPlace === 'function') {
+        CERT.refreshAssetsInPlace(lastContainerEl);
+      }
     }
   }
 
   return {
     init,
+    setSubTab,
     renderWorkspace,
     refreshQrHistoryPanel,
     refreshCertAssetsView,

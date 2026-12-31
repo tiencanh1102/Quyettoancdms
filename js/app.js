@@ -67,6 +67,8 @@
     settingsOpenSections: { members: false, positions: false, allowance: false, sync: false },
     settingsPosTab: 'CDMS',
     editingRecordId: { tab1: null, tab2: null, tab3: null, tab4: null },
+    extMenuOpen: false,
+    mobileExtOpen: false,
     splitLeftPct: Math.max(30, Math.min(72, Number(localStorage.getItem('qtdt_split_left_pct') || 52))),
     previewResizeObserver: null
   };
@@ -80,7 +82,11 @@
     car: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.2" cy="8.2" r="1.5"/><path d="M7.2 12.2c.4-1.2 1.2-1.7 2-1.7s1.6.5 2 1.7"/><path d="M4.5 12.5 6.4 7.8A2 2 0 0 1 8.3 6.5h6.6a2 2 0 0 1 1.8 1.2l1.8 4.8"/><path d="M2.5 13.8a1.5 1.5 0 0 1 1.5-1.3h16a1.5 1.5 0 0 1 1.5 1.5v3a1 1 0 0 1-1 1h-1.5"/><path d="M2.5 13.8V17a1 1 0 0 0 1 1H5"/><path d="M9 18h6"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
     wallet: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>',
     calendar: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
-    spark: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M6.5 14v7"/><path d="M3 17.5h7"/></svg>'
+    spark: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M6.5 14v7"/><path d="M3 17.5h7"/></svg>',
+    card: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2.5"/><circle cx="8" cy="11.5" r="2"/><path d="M5.2 16c.6-1.3 1.7-2 2.8-2s2.2.7 2.8 2"/><line x1="14" y1="10" x2="19" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/></svg>',
+    diploma: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c0 1.2 2.7 2.5 6 2.5s6-1.3 6-2.5v-5"/></svg>',
+    cert: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="5.5"/><path d="M8.5 13.2 7 22l5-2.8L17 22l-1.5-8.8"/></svg>',
+    qr: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M17 17h4v4h-4z"/><path d="M14 20h1"/><path d="M20 14h1"/></svg>'
   };
 
   // ==================== TOAST & MODAL HELPERS ====================
@@ -1066,9 +1072,13 @@
         const lObj = state.certAssets[uKey];
         const rTs = Number(rObj.updatedAt) || 0;
         const lTs = lObj ? (Number(lObj.updatedAt) || 0) : -1;
-        if (!lObj || rTs >= lTs) {
-          state.certAssets[uKey] = { ...rObj };
-          certAssetsChanged = true;
+        if (!lObj || rTs > lTs) {
+          const prevJson = lObj ? JSON.stringify(lObj) : '';
+          const nextObj = { ...rObj };
+          if (JSON.stringify(nextObj) !== prevJson) {
+            state.certAssets[uKey] = nextObj;
+            certAssetsChanged = true;
+          }
         }
       });
     }
@@ -1159,7 +1169,7 @@
         renderTab5Workspace();
       } else if (state.activeTab === 'tab6') {
         if ((qrChanged || opts.isInitialPull) && EXT && typeof EXT.refreshQrHistoryPanel === 'function') EXT.refreshQrHistoryPanel();
-        if ((certAssetsChanged || opts.isInitialPull) && EXT && typeof EXT.refreshCertAssetsView === 'function') EXT.refreshCertAssetsView();
+        if (certAssetsChanged && EXT && typeof EXT.refreshCertAssetsView === 'function') EXT.refreshCertAssetsView();
       } else if (state.activeTab !== 'tab5' && state.activeTab !== 'tab6' && (recordsChanged || opts.isInitialPull)) {
         renderHistoryPanel(state.activeTab);
       }
@@ -1506,11 +1516,15 @@
     return escaped.replace(/\s+(v[àÀ])\s+/i, ' <br class="mobile-unit-br" />$1 ');
   }
 
+  let _lastHeaderHeight = 0;
+  let _lastHeaderSig = '';
+
   function syncHeaderHeightVar() {
     requestAnimationFrame(() => {
       const hdr = document.getElementById('appHeader');
-      if (hdr && hdr.offsetHeight > 0) {
-        document.documentElement.style.setProperty('--header-h', `${hdr.offsetHeight}px`);
+      if (hdr && hdr.offsetHeight > 0 && hdr.offsetHeight !== _lastHeaderHeight) {
+        _lastHeaderHeight = hdr.offsetHeight;
+        document.documentElement.style.setProperty('--header-h', `${_lastHeaderHeight}px`);
       }
     });
   }
@@ -1518,18 +1532,28 @@
   function renderHeaderIdentity() {
     if (!state.currentUser) return;
     const u = state.currentUser;
+    const logoSrc = (u.role === 'admin' ? u.logo : (u.logo || (state.users.find((x) => x.role === 'admin') || {}).logo)) || './assets/icon.svg';
+    const nameText = (u.displayName || '').trim();
+    const unitToShow = u.role === 'admin' ? (u.unitName || '') : (u.unitName || getAdminFixedUnitName());
+    const formattedUnit = formatUnitNameForHeader(unitToShow);
+
+    const sig = `${logoSrc}|${nameText}|${formattedUnit}`;
+    if (sig === _lastHeaderSig) return;
+    _lastHeaderSig = sig;
+
     const logo = document.getElementById('headerLogo');
     const l1 = document.getElementById('headerLine1');
     const l2 = document.getElementById('headerLine2');
 
-    logo.src = (u.role === 'admin' ? u.logo : (u.logo || (state.users.find((x) => x.role === 'admin') || {}).logo)) || './assets/icon.svg';
-    l1.textContent = (u.displayName || '').trim();
-    l1.classList.toggle('hidden', !l1.textContent);
-
-    const unitToShow = u.role === 'admin' ? (u.unitName || '') : (u.unitName || getAdminFixedUnitName());
-    const formattedUnit = formatUnitNameForHeader(unitToShow);
-    l2.innerHTML = formattedUnit;
-    l2.classList.toggle('hidden', !formattedUnit);
+    if (logo && logo.getAttribute('src') !== logoSrc) logo.src = logoSrc;
+    if (l1) {
+      l1.textContent = nameText;
+      l1.classList.toggle('hidden', !nameText);
+    }
+    if (l2) {
+      l2.innerHTML = formattedUnit;
+      l2.classList.toggle('hidden', !formattedUnit);
+    }
     syncHeaderHeightVar();
   }
 
@@ -1554,33 +1578,142 @@
     }
   }
 
+  function closeMobileExtPopover() {
+    state.mobileExtOpen = false;
+    const pop = document.getElementById('mobileExtPopover');
+    if (pop) pop.remove();
+  }
+
+  function openMobileExtPopover() {
+    closeMobileExtPopover();
+    state.mobileExtOpen = true;
+    const activeSub = (EXT && typeof EXT.getActiveSubTab === 'function') ? EXT.getActiveSubTab() : 'cccd';
+    const subTabs = CFG.EXT_SUBTABS || [];
+    const pop = document.createElement('div');
+    pop.id = 'mobileExtPopover';
+    pop.className = 'mobile-ext-popover';
+    pop.innerHTML = `
+      <div class="mobile-ext-pop-head">
+        <span>Mở rộng</span>
+        <button type="button" class="mobile-ext-pop-close" id="closeMobExtPopBtn" aria-label="Đóng">&times;</button>
+      </div>
+      <div class="mobile-ext-pop-grid">
+        ${subTabs.map((st) => `
+          <button type="button" class="mobile-ext-sub-btn ${state.activeTab === 'tab6' && activeSub === st.id ? 'active' : ''}" data-mob-extsub="${st.id}">
+            <span class="side-sub-ico">${TAB_ICONS[st.icon] || ''}</span>
+            <span>${U.escapeHtml(st.name)}</span>
+          </button>
+        `).join('')}
+      </div>
+    `;
+    document.body.appendChild(pop);
+
+    const closeBtn = pop.querySelector('#closeMobExtPopBtn');
+    if (closeBtn) closeBtn.onclick = () => closeMobileExtPopover();
+
+    pop.querySelectorAll('[data-mob-extsub]').forEach((btn) => {
+      btn.onclick = () => {
+        const subId = btn.dataset.mobExtsub;
+        closeMobileExtPopover();
+        state.activeTab = 'tab6';
+        state.extMenuOpen = true;
+        if (EXT && typeof EXT.setSubTab === 'function') EXT.setSubTab(subId);
+        renderNavigation();
+        renderActiveTab();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+    });
+  }
+
   function renderNavigation() {
     const sideContainer = document.getElementById('sidebarTabs');
     const mobContainer = document.getElementById('mobileBottomBar');
+    const subTabs = CFG.EXT_SUBTABS || [];
+    const activeSub = (EXT && typeof EXT.getActiveSubTab === 'function') ? EXT.getActiveSubTab() : 'cccd';
 
-    sideContainer.innerHTML = CFG.TABS.map((t) => `
-      <button type="button" class="side-tab-btn ${state.activeTab === t.id ? 'active' : ''}" data-tab="${t.id}" data-color="${t.color}" title="${t.name}">
-        <span class="side-tab-icon">${TAB_ICONS[t.icon]}</span>
-        <span class="side-tab-label">${U.escapeHtml(t.name)}</span>
-      </button>
-    `).join('');
+    sideContainer.innerHTML = CFG.TABS.map((t) => {
+      if (t.id === 'tab6') {
+        const isOpen = !!state.extMenuOpen;
+        return `
+          <div class="side-tab-group">
+            <button type="button" class="side-tab-btn ${state.activeTab === t.id ? 'active' : ''} ${isOpen ? 'submenu-open' : ''}" data-tab="${t.id}" data-color="${t.color}" title="${U.escapeHtml(t.name)}">
+              <span class="side-tab-icon">${TAB_ICONS[t.icon]}</span>
+              <span class="side-tab-label">${U.escapeHtml(t.name)}</span>
+              <span class="side-tab-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="side-submenu ${isOpen ? 'is-open' : ''}" id="sideExtSubmenu">
+              <div class="side-submenu-inner">
+                ${subTabs.map((st) => `
+                  <button type="button" class="side-sub-btn ${state.activeTab === 'tab6' && activeSub === st.id ? 'active' : ''}" data-side-extsub="${st.id}" title="${U.escapeHtml(st.name)}">
+                    <span class="side-sub-ico">${TAB_ICONS[st.icon] || ''}</span>
+                    <span class="side-sub-label">${U.escapeHtml(st.name)}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <button type="button" class="side-tab-btn ${state.activeTab === t.id ? 'active' : ''}" data-tab="${t.id}" data-color="${t.color}" title="${U.escapeHtml(t.name)}">
+          <span class="side-tab-icon">${TAB_ICONS[t.icon]}</span>
+          <span class="side-tab-label">${U.escapeHtml(t.name)}</span>
+        </button>
+      `;
+    }).join('');
 
     mobContainer.innerHTML = CFG.TABS.map((t) => `
-      <button type="button" class="mob-tab-btn ${state.activeTab === t.id ? 'active' : ''}" data-tab="${t.id}" data-color="${t.color}">
+      <button type="button" class="mob-tab-btn ${state.activeTab === t.id ? 'active' : ''}" data-mob-tab="${t.id}" data-color="${t.color}">
         <span>${TAB_ICONS[t.icon]}</span>
         <span>${U.escapeHtml(t.shortName)}</span>
       </button>
     `).join('');
 
-    [sideContainer, mobContainer].forEach((el) => {
-      el.querySelectorAll('[data-tab]').forEach((b) => {
-        b.onclick = () => {
-          state.activeTab = b.dataset.tab;
+    sideContainer.querySelectorAll('[data-tab]').forEach((b) => {
+      b.onclick = () => {
+        const tid = b.dataset.tab;
+        if (tid === 'tab6') {
+          state.extMenuOpen = !state.extMenuOpen;
           renderNavigation();
-          renderActiveTab();
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        };
-      });
+          return;
+        }
+        state.activeTab = tid;
+        state.extMenuOpen = false;
+        closeMobileExtPopover();
+        renderNavigation();
+        renderActiveTab();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+    });
+
+    sideContainer.querySelectorAll('[data-side-extsub]').forEach((sb) => {
+      sb.onclick = () => {
+        const subId = sb.dataset.sideExtsub;
+        state.activeTab = 'tab6';
+        state.extMenuOpen = true;
+        if (EXT && typeof EXT.setSubTab === 'function') EXT.setSubTab(subId);
+        renderNavigation();
+        renderActiveTab();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+    });
+
+    mobContainer.querySelectorAll('[data-mob-tab]').forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        const tid = b.dataset.mobTab;
+        if (tid === 'tab6') {
+          if (state.mobileExtOpen) closeMobileExtPopover();
+          else openMobileExtPopover();
+          return;
+        }
+        closeMobileExtPopover();
+        state.activeTab = tid;
+        state.extMenuOpen = false;
+        renderNavigation();
+        renderActiveTab();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
     });
   }
 
@@ -6743,6 +6876,15 @@
       openFullA4ViewerModal(state.activeTab);
     };
 
+    document.addEventListener('click', (e) => {
+      if (state.mobileExtOpen) {
+        const pop = document.getElementById('mobileExtPopover');
+        if (pop && !pop.contains(e.target) && !e.target.closest('[data-mob-tab="tab6"]')) {
+          closeMobileExtPopover();
+        }
+      }
+    });
+
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         U.checkAndClearCacheOnUpdate((ver) => showToast(`Đang cập nhật giao diện mới V${ver}...`, 'info', 2500));
@@ -6757,7 +6899,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.9.1').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.9.3').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

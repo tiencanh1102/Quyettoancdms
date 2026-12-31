@@ -221,11 +221,12 @@ window.SyncEngine = (() => {
         throw new Error((res && res.error) || 'Đồng bộ xuống thất bại');
       }
 
-      // Đánh dấu ĐÃ ĐỒNG BỘ XUỐNG THÀNH CÔNG ngay khi nhận dữ liệu hợp lệ từ máy chủ -> mở khoá đồng bộ 2 chiều!
+      // Chỉ đánh dấu isInitialPull khi thực sự là lần đầu đồng bộ của thiết bị — tránh ép vẽ lại toàn trang mỗi 10 giây!
+      const wasFirstPull = !isDeviceSyncedForUser(currentUser.id);
       markDeviceSyncedForUser(currentUser.id, true);
 
       if (typeof onDataMerged === 'function') {
-        await onDataMerged(res.data || {}, { isInitialPull: true });
+        await onDataMerged(res.data || {}, { isInitialPull: wasFirstPull });
       }
 
       await animateProgress(80, 100, 140, 'syncing_down');
