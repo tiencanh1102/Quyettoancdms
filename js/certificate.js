@@ -2,6 +2,9 @@ window.CertificateBuilder = (() => {
   const BLUE_INK = '#2F5496'; // Màu xanh chuẩn theo file mẫu Word (RGB 47, 84, 150)
   const STYLES_STORAGE_KEY = 'qtdt_cert_styles_v2';
   const CUSTOM_FONTS_DB_KEY = 'customCertFonts';
+  const DEFAULT_STAMP_OFFSET_X_MM = -21;  // Chuẩn quy định văn thư: con dấu chùm lên 1/3 chữ ký phía bên trái
+  const DEFAULT_STAMP_OFFSET_Y_MM = -2.5; // Căn tâm con dấu hài hoà với chữ ký, không đè tên người ký
+  const DEFAULT_STAMP_DIAMETER_MM = 36;
 
   const DEFAULT_UNIT_META = {
     CDMS: {
@@ -475,9 +478,9 @@ window.CertificateBuilder = (() => {
     pinDateDefault: initDate.pinDateDefault,
     signerTitle: DEFAULT_UNIT_META.CDMS.signerTitle,
     signerName: DEFAULT_UNIT_META.CDMS.signerName,
-    stampDiameterMm: 36,
-    stampOffsetXMm: -11,
-    stampOffsetYMm: 0,
+    stampDiameterMm: DEFAULT_STAMP_DIAMETER_MM,
+    stampOffsetXMm: DEFAULT_STAMP_OFFSET_X_MM,
+    stampOffsetYMm: DEFAULT_STAMP_OFFSET_Y_MM,
     sigRandomCount: 0,      // 0 = Ngẫu nhiên tất cả mẫu có sẵn; 1 = Cố định 1 mẫu; 2..10 = Ngẫu nhiên K mẫu
     stampRandomCount: 0,    // 0 = Ngẫu nhiên tất cả mẫu có sẵn; 1 = Cố định 1 mẫu; 2..10 = Ngẫu nhiên K mẫu
     fixedSigIdx: 0,
@@ -531,9 +534,26 @@ window.CertificateBuilder = (() => {
       stamps,
       signature: signatures[0] || '',
       stamp: stamps[0] || '',
-      stampOffsetXMm: Number.isFinite(Number(saved.stampOffsetXMm)) ? Number(saved.stampOffsetXMm) : -11,
-      stampOffsetYMm: Number.isFinite(Number(saved.stampOffsetYMm)) ? Number(saved.stampOffsetYMm) : 0,
-      stampDiameterMm: Number.isFinite(Number(saved.stampDiameterMm)) ? Number(saved.stampDiameterMm) : 36,
+      // Tự nâng cấp mốc mặc định cũ (-11, 0) từ V3.9.4 sang mốc chuẩn văn thư mới (-21, -2.5)
+      stampOffsetXMm: (() => {
+        const hasX = saved.stampOffsetXMm !== undefined && Number.isFinite(Number(saved.stampOffsetXMm));
+        const hasY = saved.stampOffsetYMm !== undefined && Number.isFinite(Number(saved.stampOffsetYMm));
+        if (!hasX) return DEFAULT_STAMP_OFFSET_X_MM;
+        const nx = Number(saved.stampOffsetXMm);
+        const ny = hasY ? Number(saved.stampOffsetYMm) : 0;
+        if (nx === -11 && ny === 0) return DEFAULT_STAMP_OFFSET_X_MM;
+        return nx;
+      })(),
+      stampOffsetYMm: (() => {
+        const hasX = saved.stampOffsetXMm !== undefined && Number.isFinite(Number(saved.stampOffsetXMm));
+        const hasY = saved.stampOffsetYMm !== undefined && Number.isFinite(Number(saved.stampOffsetYMm));
+        if (!hasY) return DEFAULT_STAMP_OFFSET_Y_MM;
+        const nx = hasX ? Number(saved.stampOffsetXMm) : -11;
+        const ny = Number(saved.stampOffsetYMm);
+        if (nx === -11 && ny === 0) return DEFAULT_STAMP_OFFSET_Y_MM;
+        return ny;
+      })(),
+      stampDiameterMm: Number.isFinite(Number(saved.stampDiameterMm)) ? Number(saved.stampDiameterMm) : DEFAULT_STAMP_DIAMETER_MM,
       styles: saved.styles || null
     };
   }
@@ -789,19 +809,59 @@ window.CertificateBuilder = (() => {
     return out.length > 0 ? out : ['Nguyễn Thành Tâm'];
   }
 
-  // ==================== ĐỘ LỆCH TỰ NHIÊN CON DẤU ĐỎ ĐÈ 1/3 CHỮ KÝ ====================
+  // ==================== ĐỘ LỆCH TỰ NHIÊN CON DẤU ĐỎ ĐÈ 1/3 TRÁI CHỮ KÝ (CHUẨN VĂN THƯ & KHÁC NHAU LIỀN KỀ) ====================
   function seededRandom(seed) {
     const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453123;
     return x - Math.floor(x);
   }
+
+  // Tạo chuỗi độ lệch tự nhiên (dịch trái/phải ~±1mm, lên/xuống ~±0.8mm, xoay nhẹ theo/ngược chiều kim đồng hồ ~0.4–1.1mm ở vành dấu, độ đậm mực)
+  // Đảm bảo 2 chứng chỉ liền kề LUÔN khác nhau kể cả khi chỉ dùng 1 mẫu con dấu duy nhất!
+  function buildStampVariationSequence(totalCount, seed) {
+    const seq = [];
+    for (let i = 0; i < totalCount; i++) {
+      if (i === 0) {
+        const base = seed + 97;
+        const dx = Number(((seededRandom(base + 1) * 2 - 1) * 1.0).toFixed(2));
+        const dy = Number(((seededRandom(base + 2) * 2 - 1) * 0.75).toFixed(2));
+        const rSign = seededRandom(base + 3) >= 0.5 ? 1 : -1;
+        const rot = Number((rSign * (0.9 + seededRandom(base + 4) * 2.1)).toFixed(2));
+        const op = Number((0.91 + seededRandom(base + 5) * 0.07).toFixed(3));
+        seq.push({ dxMm: dx, dyMm: dy, rotDeg: rot, opacity: op });
+      } else {
+        const prev = seq[i - 1];
+        const prefDxSign = prev.dxMm >= 0 ? -1 : 1;
+        const prefRotSign = prev.rotDeg >= 0 ? -1 : 1;
+        const prefDySign = prev.dyMm >= 0 ? -1 : 1;
+        let chosen = null;
+        for (let attempt = 0; attempt < 12; attempt++) {
+          const b = seed + (i + 1) * 131 + attempt * 29;
+          const dx = Number((prefDxSign * (0.35 + seededRandom(b + 1) * 0.85)).toFixed(2));
+          const dy = Number((prefDySign * (0.20 + seededRandom(b + 2) * 0.70)).toFixed(2));
+          const rot = Number((prefRotSign * (1.1 + seededRandom(b + 3) * 2.5)).toFixed(2));
+          const op = Number((0.90 + seededRandom(b + 4) * 0.08).toFixed(3));
+          if (Math.abs(dx - prev.dxMm) >= 0.8 && Math.abs(rot - prev.rotDeg) >= 2.0 && Math.abs(dy - prev.dyMm) >= 0.4) {
+            chosen = { dxMm: dx, dyMm: dy, rotDeg: rot, opacity: op };
+            break;
+          }
+        }
+        if (!chosen) {
+          chosen = {
+            dxMm: Number((prefDxSign * 0.95).toFixed(2)),
+            dyMm: Number((prefDySign * 0.55).toFixed(2)),
+            rotDeg: Number((prefRotSign * 2.1).toFixed(2)),
+            opacity: 0.94
+          };
+        }
+        seq.push(chosen);
+      }
+    }
+    return seq;
+  }
+
   function getNaturalStampVariation(studentIdx) {
-    const base = certState.stampSeed + (studentIdx + 1) * 97;
-    return {
-      dxMm: Number(((seededRandom(base + 1) * 2 - 1) * 2.2).toFixed(2)),
-      dyMm: Number(((seededRandom(base + 2) * 2 - 1) * 1.8).toFixed(2)),
-      rotDeg: Number(((seededRandom(base + 3) * 2 - 1) * 6.8).toFixed(2)),
-      opacity: Number((0.89 + seededRandom(base + 4) * 0.08).toFixed(3))
-    };
+    const list = buildStampVariationSequence(studentIdx + 1, certState.stampSeed);
+    return list[studentIdx] || { dxMm: 0, dyMm: 0, rotDeg: 1.5, opacity: 0.94 };
   }
 
   // Tạo chuỗi chỉ số ngẫu nhiên đảm bảo 2 chứng chỉ liền kề KHÔNG BAO GIỜ trùng chữ ký hoặc trùng con dấu!
@@ -849,7 +909,8 @@ window.CertificateBuilder = (() => {
       certState.stampSeed * 7 + 53,
       certState.fixedStampIdx
     );
-    return { asset, sigSeq, stampSeq };
+    const variations = buildStampVariationSequence(totalCount, certState.stampSeed);
+    return { asset, sigSeq, stampSeq, variations };
   }
 
   function formatCertDateLine() {
@@ -899,10 +960,10 @@ window.CertificateBuilder = (() => {
     const studPt = Math.round(rStud.effectivePt * lenFactor * 10) / 10;
 
     const courseLines = String(certState.courseContent || '').split(/\r?\n/);
-    const v = getNaturalStampVariation(studentIdx);
-    const stampMm = Number(certState.stampDiameterMm) || 36;
-    const baseOffX = Number.isFinite(Number(certState.stampOffsetXMm)) ? Number(certState.stampOffsetXMm) : -11;
-    const baseOffY = Number.isFinite(Number(certState.stampOffsetYMm)) ? Number(certState.stampOffsetYMm) : 0;
+    const v = (plan.variations && plan.variations[studentIdx]) || getNaturalStampVariation(studentIdx);
+    const stampMm = Number(certState.stampDiameterMm) || DEFAULT_STAMP_DIAMETER_MM;
+    const baseOffX = Number.isFinite(Number(certState.stampOffsetXMm)) ? Number(certState.stampOffsetXMm) : DEFAULT_STAMP_OFFSET_X_MM;
+    const baseOffY = Number.isFinite(Number(certState.stampOffsetYMm)) ? Number(certState.stampOffsetYMm) : DEFAULT_STAMP_OFFSET_Y_MM;
     const stampLeftOffsetMm = Number((baseOffX + v.dxMm).toFixed(2));
     const stampTopOffsetMm = Number((baseOffY + v.dyMm).toFixed(2));
 
@@ -1036,7 +1097,7 @@ window.CertificateBuilder = (() => {
     return (leftX + rightX) / 2;
   }
 
-  function drawSingleCertToCanvas(ctx, pageWpx, slotTopPx, slotHeightPx, mmToPx, studentName, studentIdx, sigImg, stampImg) {
+  function drawSingleCertToCanvas(ctx, pageWpx, slotTopPx, slotHeightPx, mmToPx, studentName, studentIdx, sigImg, stampImg, variationObj = null) {
     const ptToPx = (pt) => mmToPx(pt * 0.352778);
     const st = certState.styles;
     const leftEdge = mmToPx(18);
@@ -1170,10 +1231,10 @@ window.CertificateBuilder = (() => {
     }
 
     if (stampImg) {
-      const v = getNaturalStampVariation(studentIdx);
-      const stampPx = mmToPx(Number(certState.stampDiameterMm) || 36);
-      const baseOffX = Number.isFinite(Number(certState.stampOffsetXMm)) ? Number(certState.stampOffsetXMm) : -11;
-      const baseOffY = Number.isFinite(Number(certState.stampOffsetYMm)) ? Number(certState.stampOffsetYMm) : 0;
+      const v = variationObj || getNaturalStampVariation(studentIdx);
+      const stampPx = mmToPx(Number(certState.stampDiameterMm) || DEFAULT_STAMP_DIAMETER_MM);
+      const baseOffX = Number.isFinite(Number(certState.stampOffsetXMm)) ? Number(certState.stampOffsetXMm) : DEFAULT_STAMP_OFFSET_X_MM;
+      const baseOffY = Number.isFinite(Number(certState.stampOffsetYMm)) ? Number(certState.stampOffsetYMm) : DEFAULT_STAMP_OFFSET_Y_MM;
       const stampCx = signCenterX + mmToPx(baseOffX + v.dxMm);
       const stampCy = sigCenterY + mmToPx(baseOffY + v.dyMm);
 
@@ -1240,12 +1301,13 @@ window.CertificateBuilder = (() => {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, pageWpx, pageHpx);
 
+        const varFor = (idx) => (mediaPlan.variations && mediaPlan.variations[idx]) || getNaturalStampVariation(idx);
         if (perPage === 1) {
-          drawSingleCertToCanvas(ctx, pageWpx, 0, pageHpx, mmToPx, students[p], p, sigFor(p), stampFor(p));
+          drawSingleCertToCanvas(ctx, pageWpx, 0, pageHpx, mmToPx, students[p], p, sigFor(p), stampFor(p), varFor(p));
         } else {
           const halfH = pageHpx / 2;
           const idx1 = p * 2, idx2 = idx1 + 1;
-          drawSingleCertToCanvas(ctx, pageWpx, 0, halfH, mmToPx, students[idx1], idx1, sigFor(idx1), stampFor(idx1));
+          drawSingleCertToCanvas(ctx, pageWpx, 0, halfH, mmToPx, students[idx1], idx1, sigFor(idx1), stampFor(idx1), varFor(idx1));
           if (certState.showCutLine) {
             ctx.save();
             ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2; ctx.setLineDash([12, 10]);
@@ -1253,7 +1315,7 @@ window.CertificateBuilder = (() => {
             ctx.restore();
           }
           if (idx2 < students.length) {
-            drawSingleCertToCanvas(ctx, pageWpx, halfH, halfH, mmToPx, students[idx2], idx2, sigFor(idx2), stampFor(idx2));
+            drawSingleCertToCanvas(ctx, pageWpx, halfH, halfH, mmToPx, students[idx2], idx2, sigFor(idx2), stampFor(idx2), varFor(idx2));
           }
         }
         if (p > 0) pdf.addPage('a4', 'portrait');
@@ -1593,8 +1655,8 @@ window.CertificateBuilder = (() => {
       return opts;
     };
 
-    const baseOffX = Number.isFinite(Number(certState.stampOffsetXMm)) ? Number(certState.stampOffsetXMm) : -11;
-    const baseOffY = Number.isFinite(Number(certState.stampOffsetYMm)) ? Number(certState.stampOffsetYMm) : 0;
+    const baseOffX = Number.isFinite(Number(certState.stampOffsetXMm)) ? Number(certState.stampOffsetXMm) : DEFAULT_STAMP_OFFSET_X_MM;
+    const baseOffY = Number.isFinite(Number(certState.stampOffsetYMm)) ? Number(certState.stampOffsetYMm) : DEFAULT_STAMP_OFFSET_Y_MM;
 
     return `
       ${renderWordToolbarHtml()}
@@ -1707,9 +1769,10 @@ window.CertificateBuilder = (() => {
             <input type="range" id="certStampSizeRange" min="28" max="44" step="1" value="${certState.stampDiameterMm}" />
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;">
-            <button type="button" class="btn btn-xs btn-glass" id="certResetStampPosBtn" title="Đưa vị trí con dấu về chuẩn đè 1/3 chữ ký">↺ Vị trí chuẩn</button>
-            <button type="button" class="btn btn-xs btn-glass" id="certShuffleStampBtn" title="Đổi ngẫu nhiên chữ ký, con dấu & độ lệch tự nhiên giữa các bản">🎲 Đổi ngẫu nhiên</button>
+            <button type="button" class="btn btn-xs btn-glass" id="certResetStampPosBtn" title="Đưa vị trí con dấu về chuẩn văn thư: đè 1/3 trái chữ ký (-21,0 mm; -2,5 mm)">↺ Vị trí chuẩn (1/3 trái)</button>
+            <button type="button" class="btn btn-xs btn-glass" id="certShuffleStampBtn" title="Đổi ngẫu nhiên chữ ký, con dấu, dịch ±1 mm & xoay nhẹ khác nhau giữa các bản liền kề">🎲 Đổi ngẫu nhiên</button>
           </div>
+          <div class="field-hint" style="margin-top:2px;">✓ Tự động đổi dấu, dịch trái/phải ~1 mm &amp; xoay nhẹ (~0,5–1 mm viền dấu) để các bản liền kề luôn khác nhau tự nhiên</div>
         </div>
       </div>
 
@@ -2264,20 +2327,21 @@ window.CertificateBuilder = (() => {
     const resetStampPosBtn = containerEl.querySelector('#certResetStampPosBtn');
     if (resetStampPosBtn) {
       resetStampPosBtn.onclick = () => {
-        certState.stampOffsetXMm = -11;
-        certState.stampOffsetYMm = 0;
-        certState.stampDiameterMm = 36;
-        if (stampOffXR) stampOffXR.value = '-11';
-        if (stampOffYR) stampOffYR.value = '0';
+        certState.stampOffsetXMm = DEFAULT_STAMP_OFFSET_X_MM;
+        certState.stampOffsetYMm = DEFAULT_STAMP_OFFSET_Y_MM;
+        certState.stampDiameterMm = DEFAULT_STAMP_DIAMETER_MM;
+        if (stampOffXR) stampOffXR.value = String(DEFAULT_STAMP_OFFSET_X_MM);
+        if (stampOffYR) stampOffYR.value = String(DEFAULT_STAMP_OFFSET_Y_MM);
         const lx = containerEl.querySelector('#certStampOffsetXVal');
-        if (lx) lx.textContent = '-11.0 mm';
+        if (lx) lx.textContent = `${DEFAULT_STAMP_OFFSET_X_MM.toFixed(1)} mm`;
         const ly = containerEl.querySelector('#certStampOffsetYVal');
-        if (ly) ly.textContent = '0.0 mm';
+        if (ly) ly.textContent = `${DEFAULT_STAMP_OFFSET_Y_MM.toFixed(1)} mm`;
         const sr = containerEl.querySelector('#certStampSizeRange');
-        if (sr) sr.value = '36';
+        if (sr) sr.value = String(DEFAULT_STAMP_DIAMETER_MM);
         const ls = containerEl.querySelector('#certStampSizeVal');
-        if (ls) ls.textContent = '36 mm';
+        if (ls) ls.textContent = `${DEFAULT_STAMP_DIAMETER_MM} mm`;
         refresh();
+        hostCallbacks.showToast('Đã đặt con dấu về vị trí chuẩn văn thư (-21,0 mm; -2,5 mm)!', 'info', 2000);
       };
     }
 

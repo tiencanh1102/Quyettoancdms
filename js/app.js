@@ -6103,7 +6103,7 @@
           </div>
           <div class="field-group"><label class="field-label" id="lbl_pos_spe">Chuyên viên (${activePosUnit})</label><input class="input-ctl" id="pos_specialist" placeholder="Họ tên Chuyên viên đề nghị / nhận..." value="${U.escapeHtml(curPos.specialist)}" /></div>
 
-          <!-- V3.9.4: KHO 10 CHỮ KÝ & 10 CON DẤU ĐỎ THEO ĐƠN VỊ (TỰ NHẬN DIỆN KHI TẠO CHỨNG CHỈ) -->
+          <!-- V3.9.5: KHO 10 CHỮ KÝ & 10 CON DẤU ĐỎ THEO ĐƠN VỊ (TỰ NHẬN DIỆN KHI TẠO CHỨNG CHỈ) -->
           <div class="pos-media-card" id="posMediaCard">
             <div class="pos-media-title" id="posMediaHeader">🖋 Kho Chữ ký &amp; Con dấu đỏ cho Chứng chỉ — Đơn vị ${activePosUnit} (Tối đa 10 mẫu/loại)</div>
             <div class="field-hint" style="margin-bottom:9px;">✓ Tự động tách nền trắng &amp; giữ nguyên màu mực gốc. Khi tạo chứng chỉ, hệ thống tự nhận diện theo đơn vị và chọn ngẫu nhiên để các chứng chỉ liền kề khác nhau.</div>
@@ -6604,7 +6604,7 @@
       };
     }
 
-    // V3.9.4: Kho nháp 10 chữ ký & 10 con dấu đỏ cho từng đơn vị (CDMS & AMSCT) trong Mục chức vụ
+    // V3.9.5: Kho nháp 10 chữ ký & 10 con dấu đỏ cho từng đơn vị (CDMS & AMSCT) trong Mục chức vụ
     const extractUnitMediaList = (unitKey, arrKey, singleKey) => {
       const ca = (state.certAssets && state.certAssets[unitKey]) || {};
       if (Array.isArray(ca[arrKey]) && ca[arrKey].length > 0) {
@@ -7100,7 +7100,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.9.4').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.9.5').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
