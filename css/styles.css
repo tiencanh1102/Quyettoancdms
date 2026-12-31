@@ -3915,14 +3915,17 @@ body.dark-mode .cert-style-link-btn { color: #93c5fd; }
   overflow: hidden;
 }
 .cert-a4-page.mode-single {
+  position: relative;
   justify-content: center;
   align-items: center;
 }
 .cert-a4-page.mode-two {
+  position: relative;
   justify-content: flex-start;
   align-items: stretch;
 }
 .cert-half-slot {
+  position: relative;
   height: 148.5mm;
   min-height: 148.5mm;
   max-height: 148.5mm;
@@ -3997,12 +4000,17 @@ body.dark-mode .cert-style-link-btn { color: #93c5fd; }
 }
 .cert-date-text {
   line-height: 1.42;
+  position: relative;
+  z-index: 1;
 }
 .cert-signer-title {
   line-height: 1.4;
+  position: relative;
+  z-index: 1;
 }
 .cert-sig-stamp-stage {
   position: relative;
+  z-index: 4;
   width: 78mm;
   height: 26mm;
   margin: 0 auto;
@@ -4016,7 +4024,7 @@ body.dark-mode .cert-style-link-btn { color: #93c5fd; }
   object-fit: contain;
   display: block;
   position: relative;
-  z-index: 1;
+  z-index: 2;
 }
 .cert-sig-placeholder {
   font-size: 10pt;
@@ -4029,11 +4037,13 @@ body.dark-mode .cert-style-link-btn { color: #93c5fd; }
   top: 52%;
   object-fit: contain;
   pointer-events: none;
-  mix-blend-mode: multiply;
-  z-index: 2;
+  mix-blend-mode: normal;
+  z-index: 6;
 }
 .cert-signer-name {
   line-height: 1.35;
+  position: relative;
+  z-index: 1;
 }
 
 @media (max-width: 640px) {
@@ -4524,4 +4534,175 @@ body.dark-mode .cert-stamp-sliders-box {
 }
 @media (max-width: 640px) {
   .pos-media-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+
+/* ==================== V3.9.6: KHUNG VIỀN CHỨNG CHỈ (10 MẪU VECTOR + KÉO CHỈNH TRỰC TIẾP 8 ĐIỂM) ==================== */
+.cert-unit-block {
+  position: relative;
+  z-index: 2;
+}
+.cert-frame-overlay {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.cert-frame-svg-wrap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.cert-frame-svg-wrap svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.cert-frame-overlay.is-interactive {
+  z-index: 8;
+}
+.cert-frame-overlay.is-interactive .cert-frame-svg-wrap {
+  z-index: 1;
+}
+/* 8 nút kéo góc & cạnh khung viền trên trang A4 xem trước */
+.cert-fh {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid #2563eb;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.45);
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 12;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.cert-fh:hover {
+  transform: scale(1.28);
+  background: #2563eb;
+}
+.cert-fh.fh-nw { top: -6.5px; left: -6.5px; cursor: nwse-resize; }
+.cert-fh.fh-n  { top: -6.5px; left: 50%; margin-left: -6.5px; cursor: ns-resize; }
+.cert-fh.fh-ne { top: -6.5px; right: -6.5px; cursor: nesw-resize; }
+.cert-fh.fh-e  { top: 50%; right: -6.5px; margin-top: -6.5px; cursor: ew-resize; }
+.cert-fh.fh-se { bottom: -6.5px; right: -6.5px; cursor: nwse-resize; }
+.cert-fh.fh-s  { bottom: -6.5px; left: 50%; margin-left: -6.5px; cursor: ns-resize; }
+.cert-fh.fh-sw { bottom: -6.5px; left: -6.5px; cursor: nesw-resize; }
+.cert-fh.fh-w  { top: 50%; left: -6.5px; margin-top: -6.5px; cursor: ew-resize; }
+
+body.cert-dragging-frame {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Mục 6: Khung viền chứng chỉ ở cột trái */
+.cert-frame-box {
+  margin-top: 12px;
+  margin-bottom: 14px;
+  padding: 11px 12px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, rgba(184, 134, 11, 0.08), rgba(47, 84, 150, 0.06));
+  border: 1.3px solid rgba(184, 134, 11, 0.34);
+}
+.cert-frame-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cert-frame-toggle-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-main);
+  cursor: pointer;
+}
+.cert-frame-toggle-lbl input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.cert-frame-body {
+  margin-top: 10px;
+}
+.cert-frame-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 10px;
+  max-height: 310px;
+  overflow-y: auto;
+  padding: 2px 3px 2px 1px;
+}
+@media (max-width: 640px) {
+  .cert-frame-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.cert-frame-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 11px;
+  border: 1.5px solid var(--input-border);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+}
+body.dark-mode .cert-frame-card {
+  background: rgba(15, 23, 42, 0.72);
+}
+.cert-frame-card:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+.cert-frame-card.active {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2.5px rgba(37, 99, 235, 0.24);
+  background: rgba(239, 246, 255, 0.92);
+}
+body.dark-mode .cert-frame-card.active {
+  background: rgba(30, 58, 138, 0.35);
+}
+.cert-frame-thumb {
+  width: 100%;
+  aspect-ratio: 100 / 72;
+  background: #ffffff;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  padding: 3px;
+  box-sizing: border-box;
+}
+.cert-frame-card-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.cert-frame-opts-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cert-frame-opts-row input[type="color"] {
+  width: 26px;
+  height: 24px;
+  padding: 1px;
+  border-radius: 6px;
+  border: 1.5px solid var(--input-border);
+  background: transparent;
+  cursor: pointer;
 }
