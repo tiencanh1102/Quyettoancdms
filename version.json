@@ -1,5 +1,5 @@
 {
-  "version": "3.9.1",
-  "buildDate": "2026-12-29",
-  "notes": "V3.9.1 (Hotfix + Nâng cấp): Sửa triệt để lỗi không hiển thị đúng font chữ (.VnCommercial Script, .VnTime, Arial, Times New Roman) trong mục Tạo chứng chỉ do lỗi dấu ngoặc kép bên trong thuộc tính style HTML và lỗi chưa nạp font trước khi vẽ Canvas PDF; bổ sung Thanh định dạng chữ kiểu Microsoft Word (Font chữ, Cỡ chữ pt, Đậm B, Nghiêng I, Gạch chân U, IN HOA AA, Màu chữ, Căn lề, Áp dụng cho tất cả) cho toàn bộ 9 thành phần chữ trong biểu mẫu (bấm trực tiếp vào từng dòng trên A4 để chỉnh); hỗ trợ tải thêm file font .ttf/.otf/.woff2 từ máy tính (lưu IndexedDB, tự nhận diện font TCVN3 .Vn*) và tự động nhận diện font .Vn* gốc cài sẵn trên Windows."
+  "version": "3.9.3",
+  "buildDate": "2026-12-31",
+  "notes": "V3.9.3: Khắc phục triệt để 100% lỗi tự nhảy cuộn lên đầu trang ở mục Chứng chỉ (khóa scroll-anchoring, bảo toàn scrollTop cả 2 cột & window.scrollY khi vẽ lại/tải font, cập nhật in-place không phá DOM khi đồng bộ 10 giây, chặn reflow thừa ở thanh tiêu đề); nâng cấp thuật toán tự động tách nền trắng thông minh cho Chữ ký & Con dấu đỏ (xử lý sạch cả ảnh scan lẫn ảnh chụp giấy ngả vàng/xám mà vẫn giữ nguyên màu đỏ dấu & mực ký); bổ sung 7 font viết tay thư pháp tiếng Việt Unicode chuẩn không lỗi dấu (Imperial Script, Corinthia, MonteCarlo, Beau Rivage, Allura, Style Script, Sriracha)."
 }
