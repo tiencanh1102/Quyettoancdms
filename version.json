@@ -1,5 +1,5 @@
 {
-  "version": "3.9.3",
+  "version": "3.9.4",
   "buildDate": "2026-12-31",
-  "notes": "V3.9.3: Khắc phục triệt để 100% lỗi tự nhảy cuộn lên đầu trang ở mục Chứng chỉ (khóa scroll-anchoring, bảo toàn scrollTop cả 2 cột & window.scrollY khi vẽ lại/tải font, cập nhật in-place không phá DOM khi đồng bộ 10 giây, chặn reflow thừa ở thanh tiêu đề); nâng cấp thuật toán tự động tách nền trắng thông minh cho Chữ ký & Con dấu đỏ (xử lý sạch cả ảnh scan lẫn ảnh chụp giấy ngả vàng/xám mà vẫn giữ nguyên màu đỏ dấu & mực ký); bổ sung 7 font viết tay thư pháp tiếng Việt Unicode chuẩn không lỗi dấu (Imperial Script, Corinthia, MonteCarlo, Beau Rivage, Allura, Style Script, Sriracha)."
+  "notes": "V3.9.4: Bổ sung thanh kéo chỉnh vị trí con dấu Trái ↔ Phải và Lên ↔ Xuống ở mục Chứng chỉ; nâng cấp Cài đặt → Mục chức vụ (CDMS & AMSCT) cho phép tải lên & lưu tối đa 10 chữ ký và 10 con dấu đỏ cho mỗi đơn vị (tự tách nền, đồng bộ 2 chiều qua Google Sheets); khi tạo chứng chỉ tự nhận diện kho chữ ký/con dấu theo đơn vị, cho phép chọn Cố định (1 mẫu) hoặc Ngẫu nhiên bao nhiêu chữ ký/con dấu tuỳ ý (đảm bảo 2 chứng chỉ liền kề luôn khác nhau); xoá ô hướng dẫn phía trên mục Chứng chỉ; nâng cấp danh sách chọn Font chữ hỗ trợ xem trước trực tiếp (Live Hover Preview) như Microsoft Word — di chuột tới font nào biểu mẫu tự đổi ngay tới đó."
 }
