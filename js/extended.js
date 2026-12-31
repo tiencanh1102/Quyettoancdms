@@ -94,6 +94,11 @@ window.ExtendedTools = (() => {
     getQrHistory: () => [],
     saveQrHistoryItem: async () => null,
     deleteQrHistoryItem: async () => {},
+    isAdmin: () => false,
+    getUsersBasic: () => [],
+    getCertHistory: () => [],
+    saveCertHistoryItem: async () => null,
+    deleteCertHistoryItem: async () => {},
     getCertAssets: () => ({}),
     saveCertUnitAssets: async () => {},
     getPositionsConfig: () => ({}),
@@ -2505,6 +2510,7 @@ window.ExtendedTools = (() => {
             <div id="extSubLeftBody">${leftBodyHtml}</div>
           </div>
           ${sub === 'qr' ? `<section class="glass-panel history-panel" id="qrHistoryPanelSection">${renderQrHistorySectionHtml()}</section>` : ''}
+          ${sub === 'cert' && CERT && typeof CERT.renderCertHistorySectionHtml === 'function' ? `<section class="glass-panel history-panel" id="certHistoryPanelSection">${CERT.renderCertHistorySectionHtml()}</section>` : ''}
         </div>
 
         <div class="split-resizer" id="splitResizer" title="Kéo sang trái/phải để chỉnh độ rộng (Nhấp đúp để đặt 50/50)"></div>
@@ -3029,6 +3035,13 @@ window.ExtendedTools = (() => {
         showToast: hostCallbacks.showToast,
         openScaledA4Modal: hostCallbacks.openScaledA4Modal,
         playUploadAnimation: hostCallbacks.playUploadAnimation,
+        showConfirmDelete: hostCallbacks.showConfirmDelete,
+        getCurrentUser: hostCallbacks.getCurrentUser,
+        isAdmin: hostCallbacks.isAdmin,
+        getUsersBasic: hostCallbacks.getUsersBasic,
+        getCertHistory: hostCallbacks.getCertHistory,
+        saveCertHistoryItem: hostCallbacks.saveCertHistoryItem,
+        deleteCertHistoryItem: hostCallbacks.deleteCertHistoryItem,
         getCertAssets: hostCallbacks.getCertAssets,
         saveCertUnitAssets: hostCallbacks.saveCertUnitAssets,
         getPositionsConfig: hostCallbacks.getPositionsConfig,
@@ -3040,6 +3053,13 @@ window.ExtendedTools = (() => {
   function setSubTab(subId) {
     if (['cccd', 'diploma', 'cert', 'qr'].includes(subId)) {
       extState.subTab = subId;
+    }
+  }
+
+  function refreshCertHistoryPanel() {
+    const CERT = window.CertificateBuilder;
+    if (extState.subTab === 'cert' && CERT && typeof CERT.refreshCertHistoryPanel === 'function') {
+      CERT.refreshCertHistoryPanel(lastContainerEl);
     }
   }
 
@@ -3062,6 +3082,7 @@ window.ExtendedTools = (() => {
     setSubTab,
     renderWorkspace,
     refreshQrHistoryPanel,
+    refreshCertHistoryPanel,
     refreshCertAssetsView,
     openZoomedA4Preview,
     getActiveSubTab: () => extState.subTab,

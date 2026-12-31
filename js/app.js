@@ -18,6 +18,7 @@
     records: [],
     schedules: [],
     qrHistory: [],
+    certHistory: [],
     certAssets: {},
     lecturerTable: {
       columns: [...CFG.DEFAULT_LECTURER_COLUMNS],
@@ -762,6 +763,7 @@
     state.records = await DB.get('records', []);
     state.schedules = await DB.get('schedules', []);
     state.qrHistory = await DB.get('qrHistory', []);
+    state.certHistory = await DB.get('certHistory', []);
     state.certAssets = await DB.get('certAssets', {}) || {};
     state.audits = await DB.get('audits', []);
     state.tombstones = await DB.get('tombstones', []);
@@ -815,6 +817,7 @@
     await DB.set('records', state.records);
     await DB.set('schedules', state.schedules);
     await DB.set('qrHistory', state.qrHistory);
+    await DB.set('certHistory', state.certHistory);
     await DB.set('certAssets', state.certAssets);
     await DB.set('lecturerTable', state.lecturerTable);
     await DB.set('positionsConfig', state.positionsConfig);
@@ -919,13 +922,53 @@
     triggerImmediateSyncUp();
   }
 
+  function getVisibleCertHistory() {
+    if (!state.currentUser) return [];
+    const list = Array.isArray(state.certHistory) ? state.certHistory : [];
+    if (isCurrentUserAdmin()) return list.filter(Boolean);
+    const uid = state.currentUser.id;
+    return list.filter((c) => c && c.ownerId === uid);
+  }
+
+  async function saveCertHistoryItem(snapshot) {
+    if (!state.currentUser || !snapshot) return null;
+    const now = Date.now();
+    const uid = state.currentUser.id;
+    const saved = {
+      ...snapshot,
+      id: U.generateId('certh'),
+      ownerId: uid,
+      ownerName: state.currentUser.displayName,
+      createdAt: now,
+      updatedAt: now
+    };
+    state.certHistory = [saved, ...(state.certHistory || [])];
+    await DB.set('certHistory', state.certHistory);
+    SYNC.markDirty();
+    await recordAudit('export', `Lưu lịch sử chứng chỉ [${saved.unitKey || 'CDMS'}] (${saved.studentCount || 1} HV): ${saved.title || ''}`, { certId: saved.id });
+    triggerImmediateSyncUp();
+    return saved;
+  }
+
+  async function deleteCertHistoryItem(id) {
+    if (!state.currentUser || !id) return;
+    const target = (state.certHistory || []).find((x) => x.id === id);
+    if (!target) return;
+    if (!isCurrentUserAdmin() && target.ownerId !== state.currentUser.id) return;
+    addTombstone('cert', id, target.ownerId || state.currentUser.id);
+    state.certHistory = (state.certHistory || []).filter((x) => x.id !== id);
+    await persistAll(true);
+    await recordAudit('delete', `Xoá lịch sử chứng chỉ (${target.title || id})`);
+    triggerImmediateSyncUp();
+  }
+
   async function saveCertUnitAssets(unitKey, unitData) {
     const key = String(unitKey || 'CDMS');
     state.certAssets = state.certAssets || {};
     state.certAssets[key] = { ...unitData, updatedAt: Date.now() };
     await DB.set('certAssets', state.certAssets);
     SYNC.markDirty();
-    await recordAudit('edit', `Cập nhật Chữ ký & Con dấu chứng chỉ cho đơn vị [${key}]`);
+    await recordAudit('edit', `Cập nhật cấu hình, Chữ ký & Con dấu chứng chỉ cho đơn vị [${key}]`);
     triggerImmediateSyncUp();
   }
 
@@ -1064,6 +1107,14 @@
       qrChanged = (prevQrSig !== nextQrSig);
     }
 
+    let certHistChanged = false;
+    if (Array.isArray(data.certHistory)) {
+      const prevCertSig = JSON.stringify((state.certHistory || []).map((x) => `${x.id}:${x.updatedAt}`));
+      state.certHistory = mergeRecordsTwoWay(state.certHistory || [], data.certHistory, tombMap, 'cert');
+      const nextCertSig = JSON.stringify((state.certHistory || []).map((x) => `${x.id}:${x.updatedAt}`));
+      certHistChanged = (prevCertSig !== nextCertSig);
+    }
+
     let certAssetsChanged = false;
     if (data.certAssets && typeof data.certAssets === 'object') {
       state.certAssets = state.certAssets || {};
@@ -1169,6 +1220,7 @@
         renderTab5Workspace();
       } else if (state.activeTab === 'tab6') {
         if ((qrChanged || opts.isInitialPull) && EXT && typeof EXT.refreshQrHistoryPanel === 'function') EXT.refreshQrHistoryPanel();
+        if ((certHistChanged || opts.isInitialPull) && EXT && typeof EXT.refreshCertHistoryPanel === 'function') EXT.refreshCertHistoryPanel();
         if (certAssetsChanged && EXT && typeof EXT.refreshCertAssetsView === 'function') EXT.refreshCertAssetsView();
       } else if (state.activeTab !== 'tab5' && state.activeTab !== 'tab6' && (recordsChanged || opts.isInitialPull)) {
         renderHistoryPanel(state.activeTab);
@@ -1182,6 +1234,7 @@
     const scopedRecords = isAdmin ? state.records : state.records.filter((r) => r.ownerId === uid);
     const scopedSchedules = isAdmin ? state.schedules : state.schedules.filter((s) => s.ownerId === uid);
     const scopedQrHistory = isAdmin ? state.qrHistory : state.qrHistory.filter((q) => q.ownerId === uid);
+    const scopedCertHistory = isAdmin ? (state.certHistory || []) : (state.certHistory || []).filter((c) => c.ownerId === uid);
 
     const lightRecords = scopedRecords.map((r) => ({
       ...r,
@@ -1200,6 +1253,7 @@
       records: lightRecords,
       schedules: scopedSchedules,
       qrHistory: scopedQrHistory,
+      certHistory: scopedCertHistory,
       certAssets: state.certAssets || {},
       tombstones: state.tombstones || [],
       lecturerTable: state.lecturerTable,
@@ -5883,7 +5937,7 @@
   }
 
   async function openAdminIncognitoInspector() {
-    let remoteData = { users: state.users, records: state.records, schedules: state.schedules, audits: state.audits };
+    let remoteData = { users: state.users, records: state.records, schedules: state.schedules, certHistory: state.certHistory || [], audits: state.audits };
     if (SYNC.getActiveScriptEndpoint()) {
       try {
         const res = await SYNC.adminInspectAll(state.currentUser);
@@ -5897,6 +5951,7 @@
     function renderInspectorInner() {
       const recs = (remoteData.records || []).filter((r) => selectedUid === 'ALL' ? true : r.ownerId === selectedUid);
       const schs = (remoteData.schedules || []).filter((s) => selectedUid === 'ALL' ? true : s.ownerId === selectedUid);
+      const certs = (remoteData.certHistory || state.certHistory || []).filter((c) => selectedUid === 'ALL' ? true : c.ownerId === selectedUid);
       const auds = (remoteData.audits || []).filter((a) => selectedUid === 'ALL' ? true : a.actorId === selectedUid);
 
       return `
@@ -5929,8 +5984,15 @@
 
           <div style="display:grid;gap:12px;">
             <div class="settings-block">
+              <h4 class="settings-block-title" style="margin-bottom:8px;">🏅 Lịch sử xuất Chứng chỉ (${certs.length})</h4>
+              <div style="max-height:20vh;overflow-y:auto;display:grid;gap:6px;">
+                ${certs.length === 0 ? '<div class="field-hint">Chưa có lịch sử xuất chứng chỉ.</div>' : ''}
+                ${certs.map((c) => `<div style="font-size:12.5px;padding:7px 9px;border-radius:8px;background:var(--glass-strong);border:1px solid var(--input-border);"><strong>[${U.escapeHtml(c.unitKey || 'CDMS')}] ${U.escapeHtml(c.title || c.certHeading || 'Chứng chỉ')}</strong><div class="field-hint">👤 ${U.escapeHtml(c.ownerName || c.ownerId)} • ${c.studentCount || 1} HV (${c.pageCount || 1} trang) • 🕒 ${U.formatDateTimeVN(c.updatedAt || c.createdAt)}</div></div>`).join('')}
+              </div>
+            </div>
+            <div class="settings-block">
               <h4 class="settings-block-title" style="margin-bottom:8px;">🗓 Lịch công tác (${schs.length})</h4>
-              <div style="max-height:24vh;overflow-y:auto;display:grid;gap:6px;">
+              <div style="max-height:18vh;overflow-y:auto;display:grid;gap:6px;">
                 ${schs.length === 0 ? '<div class="field-hint">Chưa có lịch công tác.</div>' : ''}
                 ${schs.map((s) => `<div style="font-size:13px;padding:6px 8px;border-radius:8px;background:var(--glass-strong);border:1px solid var(--input-border);">Tháng ${U.escapeHtml(s.monthKey)} (${(s.rows || []).length} dòng) — ${s.isHistory ? 'Đã chốt lịch sử' : 'Bản nháp'}</div>`).join('')}
               </div>
@@ -6103,7 +6165,7 @@
           </div>
           <div class="field-group"><label class="field-label" id="lbl_pos_spe">Chuyên viên (${activePosUnit})</label><input class="input-ctl" id="pos_specialist" placeholder="Họ tên Chuyên viên đề nghị / nhận..." value="${U.escapeHtml(curPos.specialist)}" /></div>
 
-          <!-- V3.9.5: KHO 10 CHỮ KÝ & 10 CON DẤU ĐỎ THEO ĐƠN VỊ (TỰ NHẬN DIỆN KHI TẠO CHỨNG CHỈ) -->
+          <!-- V3.9.7: KHO 10 CHỮ KÝ & 10 CON DẤU ĐỎ THEO ĐƠN VỊ (TỰ NHẬN DIỆN KHI TẠO CHỨNG CHỈ) -->
           <div class="pos-media-card" id="posMediaCard">
             <div class="pos-media-title" id="posMediaHeader">🖋 Kho Chữ ký &amp; Con dấu đỏ cho Chứng chỉ — Đơn vị ${activePosUnit} (Tối đa 10 mẫu/loại)</div>
             <div class="field-hint" style="margin-bottom:9px;">✓ Tự động tách nền trắng &amp; giữ nguyên màu mực gốc. Khi tạo chứng chỉ, hệ thống tự nhận diện theo đơn vị và chọn ngẫu nhiên để các chứng chỉ liền kề khác nhau.</div>
@@ -6228,6 +6290,7 @@
             <option value="tab4">Tab 4: Đề nghị tạm ứng</option>
             <option value="tab5">Tab 5: Lịch công tác</option>
             <option value="tab6">Tab 6: Lịch sử mã QR</option>
+            <option value="tab6_cert">Tab 6: Lịch sử chứng chỉ</option>
             <option value="ALL">⚠️ TẤT CẢ DỮ LIỆU CÁC TAB</option>
           </select>
           <input type="password" inputmode="numeric" class="input-ctl" id="wipeAdminPin" placeholder="Nhập mật khẩu Quản trị viên..." />
@@ -6604,7 +6667,7 @@
       };
     }
 
-    // V3.9.5: Kho nháp 10 chữ ký & 10 con dấu đỏ cho từng đơn vị (CDMS & AMSCT) trong Mục chức vụ
+    // V3.9.7: Kho nháp 10 chữ ký & 10 con dấu đỏ cho từng đơn vị (CDMS & AMSCT) trong Mục chức vụ
     const extractUnitMediaList = (unitKey, arrKey, singleKey) => {
       const ca = (state.certAssets && state.certAssets[unitKey]) || {};
       if (Array.isArray(ca[arrKey]) && ca[arrKey].length > 0) {
@@ -6937,12 +7000,15 @@
             state.schedules = [];
             state.schedRows = [];
             state.qrHistory = [];
+            state.certHistory = [];
             await DB.clearAllBlobs();
           } else if (target === 'tab5') {
             state.schedules = [];
             state.schedRows = [];
           } else if (target === 'tab6') {
             state.qrHistory = [];
+          } else if (target === 'tab6_cert') {
+            state.certHistory = [];
           } else {
             state.records = state.records.filter((r) => r.tabId !== target);
           }
@@ -7100,7 +7166,7 @@
     if (reloading) return;
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=3.9.5').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=3.9.7').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
@@ -7129,6 +7195,11 @@
         getQrHistory: getUserVisibleQrHistory,
         saveQrHistoryItem,
         deleteQrHistoryItem,
+        isAdmin: () => isCurrentUserAdmin(),
+        getUsersBasic: () => (state.users || []).map((x) => ({ id: x.id, displayName: x.displayName, role: x.role })),
+        getCertHistory: getVisibleCertHistory,
+        saveCertHistoryItem,
+        deleteCertHistoryItem,
         getCertAssets: () => state.certAssets || {},
         saveCertUnitAssets,
         getPositionsConfig: () => state.positionsConfig || {},

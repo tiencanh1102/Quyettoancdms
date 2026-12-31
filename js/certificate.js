@@ -1,10 +1,761 @@
 window.CertificateBuilder = (() => {
   const BLUE_INK = '#2F5496'; // Màu xanh chuẩn theo file mẫu Word (RGB 47, 84, 150)
   const STYLES_STORAGE_KEY = 'qtdt_cert_styles_v2';
+  const FRAME_DEFAULT_STORAGE_KEY = 'qtdt_cert_frame_default_v1';
   const CUSTOM_FONTS_DB_KEY = 'customCertFonts';
   const DEFAULT_STAMP_OFFSET_X_MM = -21;  // Chuẩn quy định văn thư: con dấu chùm lên 1/3 chữ ký phía bên trái
   const DEFAULT_STAMP_OFFSET_Y_MM = -2.5; // Căn tâm con dấu hài hoà với chữ ký, không đè tên người ký
   const DEFAULT_STAMP_DIAMETER_MM = 36;
+
+  // ==================== 15 MẪU KHUNG VIỀN CHỨNG CHỈ VECTOR CAO CẤP ====================
+  const CERT_FRAME_TEMPLATES = [
+    { id: 'classic_gold_double',  name: '01. Cổ điển Vàng Kim',     defaultColor: '#B8860B', accent: '#E5C158' },
+    { id: 'navy_royal',           name: '02. Xanh Navy Hoàng Gia',  defaultColor: '#2F5496', accent: '#C99A2E' },
+    { id: 'red_heritage',         name: '03. Đỏ Son Bằng Khen',     defaultColor: '#B91C1C', accent: '#CA8A04' },
+    { id: 'greek_meander',        name: '04. Hồi Văn Truyền Thống', defaultColor: '#9A6B16', accent: '#D4AF37' },
+    { id: 'ornate_corner',        name: '05. Hoa Góc Tân Cổ Điển',  defaultColor: '#1E3A8A', accent: '#B8860B' },
+    { id: 'ribbon_corner',        name: '06. Ruy-băng Hiện Đại',    defaultColor: '#2F5496', accent: '#D97706' },
+    { id: 'diamond_filigree',     name: '07. Hạt Kim Cương',        defaultColor: '#8B5A2B', accent: '#D4AF37' },
+    { id: 'bamboo_emerald',       name: '08. Bo Góc Thanh Lịch',    defaultColor: '#0F766E', accent: '#C99A2E' },
+    { id: 'minimal_exec',         name: '09. Tối Giản ISO',         defaultColor: '#1E293B', accent: '#2F5496' },
+    { id: 'imperial_scroll',      name: '10. Triện Cổ Bốn Góc',     defaultColor: '#991B1B', accent: '#B45309' },
+    { id: 'gold_bevel_navy',      name: '11. Góc Vàng Đa Giác',     defaultColor: '#31384D', accent: '#C99D42' },
+    { id: 'crimson_black_ribbon', name: '12. Đa Góc Đỏ Vàng',       defaultColor: '#B91C1C', accent: '#F0B429' },
+    { id: 'art_deco_weave',       name: '13. Đan Dây Art Deco',     defaultColor: '#2B6A94', accent: '#6495B8' },
+    { id: 'layered_geo_navy',     name: '14. Đa Tầng Hình Học',     defaultColor: '#1B2A4A', accent: '#D4A745' },
+    { id: 'art_deco_royal',       name: '15. Art Deco Hoàng Gia',   defaultColor: '#1E293B', accent: '#C99D42' }
+  ];
+
+  const DEFAULT_FRAME_CFG = {
+    enabled: false,
+    styleId: 'classic_gold_double',
+    color: '#B8860B',
+    thickness: 1.0,
+    single: { left: 10, right: 10, top: 12, bottom: 12 },
+    half:   { left: 10, right: 10, top: 6,  bottom: 6 }
+  };
+
+  function clampFrameInsets(ins, isHalf) {
+    const src = ins || {};
+    const maxX = 45;
+    const maxY = isHalf ? 24 : 60;
+    const minM = 2.5;
+    let left = Math.max(minM, Math.min(maxX, Number.isFinite(Number(src.left)) ? Number(src.left) : 10));
+    let right = Math.max(minM, Math.min(maxX, Number.isFinite(Number(src.right)) ? Number(src.right) : 10));
+    let top = Math.max(minM, Math.min(maxY, Number.isFinite(Number(src.top)) ? Number(src.top) : (isHalf ? 6 : 12)));
+    let bottom = Math.max(minM, Math.min(maxY, Number.isFinite(Number(src.bottom)) ? Number(src.bottom) : (isHalf ? 6 : 12)));
+    if (210 - left - right < 110) {
+      const ex = (110 - (210 - left - right)) / 2;
+      left = Math.max(minM, left - ex);
+      right = Math.max(minM, right - ex);
+    }
+    const slotH = isHalf ? 148.5 : 297;
+    const minH = isHalf ? 90 : 140;
+    if (slotH - top - bottom < minH) {
+      const ex = (minH - (slotH - top - bottom)) / 2;
+      top = Math.max(minM, top - ex);
+      bottom = Math.max(minM, bottom - ex);
+    }
+    return {
+      left: Math.round(left * 10) / 10,
+      right: Math.round(right * 10) / 10,
+      top: Math.round(top * 10) / 10,
+      bottom: Math.round(bottom * 10) / 10
+    };
+  }
+
+  function normalizeFrameConfig(raw) {
+    const r = (raw && typeof raw === 'object') ? raw : {};
+    const validId = CERT_FRAME_TEMPLATES.some((t) => t.id === r.styleId) ? r.styleId : DEFAULT_FRAME_CFG.styleId;
+    const tpl = CERT_FRAME_TEMPLATES.find((t) => t.id === validId) || CERT_FRAME_TEMPLATES[0];
+    return {
+      enabled: !!r.enabled,
+      styleId: validId,
+      color: (typeof r.color === 'string' && /^#[0-9a-f]{6}$/i.test(r.color)) ? r.color : tpl.defaultColor,
+      thickness: Math.max(0.6, Math.min(2.0, Number(r.thickness) || 1.0)),
+      single: clampFrameInsets(r.single, false),
+      half: clampFrameInsets(r.half, true)
+    };
+  }
+
+  function loadDefaultFrameLocal() {
+    try {
+      const raw = localStorage.getItem(FRAME_DEFAULT_STORAGE_KEY);
+      if (raw) return normalizeFrameConfig(JSON.parse(raw));
+    } catch (_) {}
+    return normalizeFrameConfig(DEFAULT_FRAME_CFG);
+  }
+
+  function saveDefaultFrameLocal(cfg) {
+    try {
+      localStorage.setItem(FRAME_DEFAULT_STORAGE_KEY, JSON.stringify(normalizeFrameConfig(cfg)));
+    } catch (_) {}
+  }
+
+  function getActiveFrameInsets(frameCfg, isHalf) {
+    return clampFrameInsets(isHalf ? frameCfg.half : frameCfg.single, isHalf);
+  }
+
+  // ==================== BỘ VẼ 10 KHUNG CHỨNG CHỈ: SVG (XEM TRƯỚC / ZOOM / THUMBNAIL) & CANVAS 2D (PDF 240 DPI) ====================
+  function buildFrameSvgMarkup(frameCfg, wMm, hMm, isThumb = false) {
+    const tpl = CERT_FRAME_TEMPLATES.find((t) => t.id === frameCfg.styleId) || CERT_FRAME_TEMPLATES[0];
+    const c1 = frameCfg.color || tpl.defaultColor;
+    const c2 = tpl.accent || '#D4AF37';
+    const th = (Number(frameCfg.thickness) || 1.0) * (isThumb ? 1.55 : 1.0);
+    const W = Math.max(20, Number(wMm) || 190);
+    const H = Math.max(20, Number(hMm) || 273);
+    const pad = Math.min(W, H) * 0.015;
+    const x0 = pad, y0 = pad, x1 = W - pad, y1 = H - pad;
+    const fw = x1 - x0, fh = y1 - y0;
+    const s = Math.min(fw, fh);
+    const parts = [];
+
+    const rectEl = (x, y, w, h, stroke, sw, rx = 0, fill = 'none', dash = '') =>
+      `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${Math.max(0.5, w).toFixed(2)}" height="${Math.max(0.5, h).toFixed(2)}" rx="${rx.toFixed(2)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw.toFixed(2)}"${dash ? ` stroke-dasharray="${dash}"` : ''} />`;
+    const lineEl = (ax, ay, bx, by, stroke, sw) =>
+      `<line x1="${ax.toFixed(2)}" y1="${ay.toFixed(2)}" x2="${bx.toFixed(2)}" y2="${by.toFixed(2)}" stroke="${stroke}" stroke-width="${sw.toFixed(2)}" />`;
+    const polyEl = (pts, fill, stroke = 'none', sw = 0) =>
+      `<polygon points="${pts.map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(' ')}" fill="${fill}" stroke="${stroke}" stroke-width="${sw.toFixed(2)}" />`;
+    const pathEl = (d, stroke, sw, fill = 'none') =>
+      `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${sw.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />`;
+    const circEl = (cx, cy, r, fill, stroke = 'none', sw = 0) =>
+      `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${r.toFixed(2)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw.toFixed(2)}" />`;
+
+    const id = tpl.id;
+    if (id === 'classic_gold_double') {
+      const g = Math.max(2.2, s * 0.02);
+      const cs = Math.max(5.5, s * 0.055);
+      parts.push(rectEl(x0, y0, fw, fh, c1, 1.45 * th));
+      parts.push(rectEl(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.55 * th));
+      parts.push(rectEl(x0 + g * 1.55, y0 + g * 1.55, fw - g * 3.1, fh - g * 3.1, c1, 0.35 * th));
+      [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        parts.push(pathEl(`M${cx + dx * g} ${cy + dy * cs} L${cx + dx * g} ${cy + dy * g} L${cx + dx * cs} ${cy + dy * g}`, c1, 1.2 * th));
+        parts.push(rectEl(cx + (dx > 0 ? g * 0.3 : -g * 1.6), cy + (dy > 0 ? g * 0.3 : -g * 1.6), g * 1.3, g * 1.3, c1, 0.45 * th, 0, c2));
+      });
+    } else if (id === 'navy_royal') {
+      const g = Math.max(2.4, s * 0.022);
+      const cs = Math.max(6, s * 0.065);
+      parts.push(rectEl(x0, y0, fw, fh, c1, 1.8 * th));
+      parts.push(rectEl(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.7 * th));
+      parts.push(rectEl(x0 + g * 1.7, y0 + g * 1.7, fw - g * 3.4, fh - g * 3.4, c1, 0.4 * th));
+      [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        parts.push(polyEl([[cx, cy], [cx + dx * cs, cy], [cx + dx * (cs - g), cy + dy * g], [cx + dx * g, cy + dy * g], [cx + dx * g, cy + dy * (cs - g)], [cx, cy + dy * cs]], c2));
+        parts.push(circEl(cx + dx * g * 2.1, cy + dy * g * 2.1, Math.max(0.7, g * 0.34), c1));
+      });
+    } else if (id === 'red_heritage') {
+      const g = Math.max(2.4, s * 0.022);
+      const cs = Math.max(6, s * 0.06);
+      parts.push(rectEl(x0, y0, fw, fh, c1, 1.55 * th));
+      parts.push(rectEl(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.8 * th));
+      parts.push(rectEl(x0 + g * 1.8, y0 + g * 1.8, fw - g * 3.6, fh - g * 3.6, c1, 0.35 * th));
+      [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        parts.push(pathEl(`M${cx + dx * cs} ${cy + dy * g * 0.3} Q${cx + dx * g * 2.4} ${cy + dy * g * 2.4} ${cx + dx * g * 0.3} ${cy + dy * cs}`, c1, 0.9 * th));
+        parts.push(polyEl([[cx + dx * g * 1.2, cy + dy * g * 0.4], [cx + dx * g * 2.0, cy + dy * g * 1.2], [cx + dx * g * 1.2, cy + dy * g * 2.0], [cx + dx * g * 0.4, cy + dy * g * 1.2]], c2, c1, 0.3 * th));
+      });
+    } else if (id === 'greek_meander') {
+      const band = Math.max(3.6, s * 0.03);
+      parts.push(rectEl(x0, y0, fw, fh, c1, 0.95 * th));
+      parts.push(rectEl(x0 + band, y0 + band, fw - band * 2, fh - band * 2, c1, 0.95 * th));
+      parts.push(rectEl(x0 + band + 1.2, y0 + band + 1.2, fw - (band + 1.2) * 2, fh - (band + 1.2) * 2, c2, 0.4 * th));
+      const targetStep = Math.max(4.5, band * 1.35);
+      const spanX = Math.max(10, fw - band * 2);
+      const spanY = Math.max(10, fh - band * 2);
+      const cntX = Math.max(4, Math.round(spanX / targetStep));
+      const cntY = Math.max(4, Math.round(spanY / targetStep));
+      const stepX = spanX / cntX;
+      const stepY = spanY / cntY;
+      const drawZig = (px, py, ux, uy, nx, ny, count, stp) => {
+        let d = '';
+        for (let i = 0; i < count; i++) {
+          const bx = px + ux * (i * stp);
+          const by = py + uy * (i * stp);
+          const p1x = bx + nx * (band * 0.22), p1y = by + ny * (band * 0.22);
+          const p2x = bx + ux * (stp * 0.72) + nx * (band * 0.22), p2y = by + uy * (stp * 0.72) + ny * (band * 0.22);
+          const p3x = bx + ux * (stp * 0.72) + nx * (band * 0.78), p3y = by + uy * (stp * 0.72) + ny * (band * 0.78);
+          const p4x = bx + ux * (stp * 0.28) + nx * (band * 0.78), p4y = by + uy * (stp * 0.28) + ny * (band * 0.78);
+          const p5x = bx + ux * (stp * 0.28) + nx * (band * 0.50), p5y = by + uy * (stp * 0.28) + ny * (band * 0.50);
+          d += `M${p1x.toFixed(2)} ${p1y.toFixed(2)} L${p2x.toFixed(2)} ${p2y.toFixed(2)} L${p3x.toFixed(2)} ${p3y.toFixed(2)} L${p4x.toFixed(2)} ${p4y.toFixed(2)} L${p5x.toFixed(2)} ${p5y.toFixed(2)} `;
+        }
+        if (d) parts.push(pathEl(d, c1, 0.55 * th));
+      };
+      drawZig(x0 + band, y0, 1, 0, 0, 1, cntX, stepX);
+      drawZig(x0 + band, y1, 1, 0, 0, -1, cntX, stepX);
+      drawZig(x0, y0 + band, 0, 1, 1, 0, cntY, stepY);
+      drawZig(x1, y0 + band, 0, 1, -1, 0, cntY, stepY);
+      [[x0, y0], [x1 - band, y0], [x1 - band, y1 - band], [x0, y1 - band]].forEach(([cx, cy]) => {
+        parts.push(rectEl(cx + band * 0.22, cy + band * 0.22, band * 0.56, band * 0.56, c1, 0.5 * th, 0, c2));
+      });
+    } else if (id === 'ornate_corner') {
+      const g = Math.max(2.2, s * 0.02);
+      const cs = Math.max(9, s * 0.095);
+      parts.push(rectEl(x0, y0, fw, fh, c1, 1.15 * th));
+      parts.push(rectEl(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.5 * th));
+      [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        parts.push(pathEl(`M${cx + dx * g} ${cy + dy * cs} C${cx + dx * g} ${cy + dy * cs * 0.35}, ${cx + dx * cs * 0.35} ${cy + dy * g}, ${cx + dx * cs} ${cy + dy * g}`, c1, 1.25 * th));
+        parts.push(pathEl(`M${cx + dx * g * 1.9} ${cy + dy * cs * 0.78} Q${cx + dx * g * 2.2} ${cy + dy * g * 2.2} ${cx + dx * cs * 0.78} ${cy + dy * g * 1.9}`, c2, 0.75 * th));
+        parts.push(circEl(cx + dx * g * 1.7, cy + dy * g * 1.7, Math.max(0.85, g * 0.42), c1));
+      });
+    } else if (id === 'ribbon_corner') {
+      const cs = Math.max(10, s * 0.11);
+      const g = Math.max(2.2, s * 0.018);
+      parts.push(rectEl(x0, y0, fw, fh, c1, 0.85 * th));
+      parts.push(rectEl(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.45 * th));
+      [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        parts.push(polyEl([[cx, cy], [cx + dx * cs, cy], [cx, cy + dy * cs]], c1));
+        parts.push(polyEl([[cx + dx * (cs * 0.56), cy], [cx + dx * (cs * 0.76), cy], [cx, cy + dy * (cs * 0.76)], [cx, cy + dy * (cs * 0.56)]], c2));
+      });
+    } else if (id === 'diamond_filigree') {
+      const g = Math.max(2.8, s * 0.025);
+      parts.push(rectEl(x0, y0, fw, fh, c1, 0.9 * th));
+      parts.push(rectEl(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c1, 0.65 * th));
+      const step = Math.max(4.5, g * 1.85);
+      const r = g * 0.36;
+      const addDiamond = (cx, cy) => parts.push(polyEl([[cx, cy - r], [cx + r * 1.15, cy], [cx, cy + r], [cx - r * 1.15, cy]], c2, c1, 0.25 * th));
+      for (let x = x0 + g + step * 0.5; x < x1 - g - step * 0.2; x += step) {
+        addDiamond(x, y0 + g * 0.5);
+        addDiamond(x, y1 - g * 0.5);
+      }
+      for (let y = y0 + g + step * 0.5; y < y1 - g - step * 0.2; y += step) {
+        addDiamond(x0 + g * 0.5, y);
+        addDiamond(x1 - g * 0.5, y);
+      }
+      [[x0 + g * 0.5, y0 + g * 0.5], [x1 - g * 0.5, y0 + g * 0.5], [x1 - g * 0.5, y1 - g * 0.5], [x0 + g * 0.5, y1 - g * 0.5]].forEach(([cx, cy]) => {
+        parts.push(circEl(cx, cy, g * 0.38, c1));
+      });
+    } else if (id === 'bamboo_emerald') {
+      const rx = Math.max(4.5, s * 0.04);
+      const g = Math.max(2.4, s * 0.022);
+      parts.push(rectEl(x0, y0, fw, fh, c1, 1.35 * th, rx));
+      parts.push(rectEl(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.55 * th, Math.max(1.5, rx - g * 0.7)));
+      [[x0 + rx * 0.65, y0 + rx * 0.65], [x1 - rx * 0.65, y0 + rx * 0.65], [x1 - rx * 0.65, y1 - rx * 0.65], [x0 + rx * 0.65, y1 - rx * 0.65]].forEach(([cx, cy]) => {
+        parts.push(circEl(cx, cy, Math.max(1.0, g * 0.45), c2, c1, 0.4 * th));
+      });
+    } else if (id === 'minimal_exec') {
+      const g = Math.max(2.0, s * 0.018);
+      const cs = Math.max(8, s * 0.085);
+      parts.push(rectEl(x0 + g * 0.5, y0 + g * 0.5, fw - g, fh - g, c1, 0.45 * th));
+      parts.push(rectEl(x0 + g * 1.4, y0 + g * 1.4, fw - g * 2.8, fh - g * 2.8, c2, 0.35 * th));
+      [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        parts.push(pathEl(`M${cx} ${cy + dy * cs} L${cx} ${cy} L${cx + dx * cs} ${cy}`, c1, 1.75 * th));
+      });
+    } else if (id === 'imperial_scroll') {
+      // 10. Triện Cổ Bốn Góc
+      const g = Math.max(2.2, s * 0.02);
+      const cs = Math.max(7.5, s * 0.075);
+      parts.push(rectEl(x0, y0, fw, fh, c1, 1.35 * th));
+      parts.push(rectEl(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.5 * th));
+      parts.push(rectEl(x0 + g * 2.1, y0 + g * 2.1, fw - g * 4.2, fh - g * 4.2, c1, 0.7 * th));
+      [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        const bx = cx + dx * g * 2.1, by = cy + dy * g * 2.1;
+        const p = cs * 0.55;
+        parts.push(pathEl(`M${bx} ${by + dy * p} L${bx + dx * p} ${by + dy * p} L${bx + dx * p} ${by}`, c1, 0.85 * th));
+        parts.push(lineEl(bx + dx * p * 0.45, by, bx + dx * p * 0.45, by + dy * p * 0.45, c2, 0.6 * th));
+        parts.push(lineEl(bx, by + dy * p * 0.45, bx + dx * p * 0.45, by + dy * p * 0.45, c2, 0.6 * th));
+      });
+    } else if (id === 'gold_bevel_navy') {
+      // 11. Góc Vàng Đa Giác (viền dày màu than/navy + 4 góc chữ L vát nổi vàng kim 2 tông sang trọng)
+      const band = Math.max(4.6, s * 0.046) * (0.72 + 0.28 * th);
+      const gap = Math.max(1.8, s * 0.015);
+      const arm = Math.max(14, s * 0.145);
+      const leg = Math.max(4.2, s * 0.042);
+      // 4 thanh viền đặc bao quanh
+      parts.push(polyEl([[x0, y0], [x1, y0], [x1 - band, y0 + band], [x0 + band, y0 + band]], c1));
+      parts.push(polyEl([[x1, y0], [x1, y1], [x1 - band, y1 - band], [x1 - band, y0 + band]], c1));
+      parts.push(polyEl([[x1, y1], [x0, y1], [x0 + band, y1 - band], [x1 - band, y1 - band]], c1));
+      parts.push(polyEl([[x0, y1], [x0, y0], [x0 + band, y0 + band], [x0 + band, y1 - band]], c1));
+      // 4 góc chữ L vàng kim 2 mảng sáng/tối vát 45°
+      const c2Light = '#E2C16B';
+      const ix0 = x0 + band + gap, iy0 = y0 + band + gap;
+      const ix1 = x1 - band - gap, iy1 = y1 - band - gap;
+      [[ix0, iy0, 1, 1], [ix1, iy0, -1, 1], [ix1, iy1, -1, -1], [ix0, iy1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        // Cánh ngang (tông sáng)
+        parts.push(polyEl([
+          [cx, cy],
+          [cx + dx * arm, cy],
+          [cx + dx * (arm - leg * 0.85), cy + dy * leg],
+          [cx + dx * leg, cy + dy * leg]
+        ], c2Light));
+        // Cánh dọc (tông đậm tạo khối 3D vát)
+        parts.push(polyEl([
+          [cx, cy],
+          [cx + dx * leg, cy + dy * leg],
+          [cx + dx * leg, cy + dy * (arm - leg * 0.85)],
+          [cx, cy + dy * arm]
+        ], c2));
+      });
+    } else if (id === 'crimson_black_ribbon') {
+      // 12. Đa Góc Đỏ Vàng (viền băng đỏ rực vát chéo phối góc đen & chỉ vàng kim sắc nét)
+      const b = Math.max(4.4, s * 0.044) * (0.72 + 0.28 * th);
+      const bDark = b * 0.68;
+      const splitX = fw * 0.74;
+      const splitY = fh * 0.16;
+      const ch = b * 1.15;
+      const blk = '#111827';
+      // Góc Đen trên-phải & dưới-trái
+      parts.push(polyEl([
+        [x0 + splitX - ch * 0.3, y0],
+        [x1, y0],
+        [x1, y0 + splitY + ch * 0.3],
+        [x1 - bDark, y0 + splitY + ch * 0.3],
+        [x1 - bDark, y0 + bDark],
+        [x0 + splitX - ch * 0.3, y0 + bDark]
+      ], blk));
+      parts.push(polyEl([
+        [x1 - splitX + ch * 0.3, y1],
+        [x0, y1],
+        [x0, y1 - splitY - ch * 0.3],
+        [x0 + bDark, y1 - splitY - ch * 0.3],
+        [x0 + bDark, y1 - bDark],
+        [x1 - splitX + ch * 0.3, y1 - bDark]
+      ], blk));
+      // Mảng Đỏ lớn trên-trái (chữ L vát chéo 2 đầu)
+      parts.push(polyEl([
+        [x0, y0],
+        [x0 + splitX + ch * 0.45, y0],
+        [x0 + splitX - ch * 0.55, y0 + b],
+        [x0 + b, y0 + b],
+        [x0 + b, y1 - splitY - ch * 0.55],
+        [x0, y1 - splitY + ch * 0.45]
+      ], c1));
+      // Mảng Đỏ lớn dưới-phải (chữ L đối xứng vát chéo 2 đầu)
+      parts.push(polyEl([
+        [x1, y1],
+        [x1 - splitX - ch * 0.45, y1],
+        [x1 - splitX + ch * 0.55, y1 - b],
+        [x1 - b, y1 - b],
+        [x1 - b, y0 + splitY + ch * 0.55],
+        [x1, y0 + splitY - ch * 0.45]
+      ], c1));
+      // Đường chỉ vàng kim chạy khép kín dọc theo mép trong của cả 2 mảng đỏ & đen!
+      const trim = [
+        `M${(x0 + b).toFixed(2)} ${(y0 + b).toFixed(2)}`,
+        `L${(x0 + splitX - ch * 0.55).toFixed(2)} ${(y0 + b).toFixed(2)}`,
+        `L${(x0 + splitX + ch * 0.45).toFixed(2)} ${(y0 + bDark).toFixed(2)}`,
+        `L${(x1 - bDark).toFixed(2)} ${(y0 + bDark).toFixed(2)}`,
+        `L${(x1 - bDark).toFixed(2)} ${(y0 + splitY - ch * 0.45).toFixed(2)}`,
+        `L${(x1 - b).toFixed(2)} ${(y0 + splitY + ch * 0.55).toFixed(2)}`,
+        `L${(x1 - b).toFixed(2)} ${(y1 - b).toFixed(2)}`,
+        `L${(x1 - splitX + ch * 0.55).toFixed(2)} ${(y1 - b).toFixed(2)}`,
+        `L${(x1 - splitX - ch * 0.45).toFixed(2)} ${(y1 - bDark).toFixed(2)}`,
+        `L${(x0 + bDark).toFixed(2)} ${(y1 - bDark).toFixed(2)}`,
+        `L${(x0 + bDark).toFixed(2)} ${(y1 - splitY + ch * 0.45).toFixed(2)}`,
+        `L${(x0 + b).toFixed(2)} ${(y1 - splitY - ch * 0.55).toFixed(2)} Z`
+      ].join(' ');
+      parts.push(pathEl(trim, c2, 1.05 * th));
+      // Đường phân cách chéo vàng giữa đỏ & đen
+      parts.push(lineEl(x0 + splitX + ch * 0.45, y0, x0 + splitX - ch * 0.55, y0 + b, c2, 0.9 * th));
+      parts.push(lineEl(x1, y0 + splitY - ch * 0.45, x1 - b, y0 + splitY + ch * 0.55, c2, 0.9 * th));
+      parts.push(lineEl(x1 - splitX - ch * 0.45, y1, x1 - splitX + ch * 0.55, y1 - b, c2, 0.9 * th));
+      parts.push(lineEl(x0, y1 - splitY + ch * 0.45, x0 + b, y1 - splitY - ch * 0.55, c2, 0.9 * th));
+    } else if (id === 'art_deco_weave') {
+      // 13. Đan Dây Art Deco (hai đường song song đan ô vuông lồng nhau thanh mảnh ở 4 góc)
+      const g = Math.max(2.0, s * 0.017);
+      const u = Math.max(4.6, s * 0.042);
+      const sw = 0.72 * th;
+      // 2 đường thẳng song song chạy giữa 4 góc (chừa khoảng u*2.2 ở mỗi góc để nối họa tiết đan dây)
+      const inset = u * 2.15;
+      // Cạnh trên & dưới
+      parts.push(lineEl(x0 + inset, y0 + g, x1 - inset, y0 + g, c1, sw));
+      parts.push(lineEl(x0 + inset, y0 + g * 2.2, x1 - inset, y0 + g * 2.2, c1, sw));
+      parts.push(lineEl(x0 + inset, y1 - g, x1 - inset, y1 - g, c1, sw));
+      parts.push(lineEl(x0 + inset, y1 - g * 2.2, x1 - inset, y1 - g * 2.2, c1, sw));
+      // Cạnh trái & phải
+      parts.push(lineEl(x0 + g, y0 + inset, x0 + g, y1 - inset, c1, sw));
+      parts.push(lineEl(x0 + g * 2.2, y0 + inset, x0 + g * 2.2, y1 - inset, c1, sw));
+      parts.push(lineEl(x1 - g, y0 + inset, x1 - g, y1 - inset, c1, sw));
+      parts.push(lineEl(x1 - g * 2.2, y0 + inset, x1 - g * 2.2, y1 - inset, c1, sw));
+      // Đường chỉ mờ tinh tế sát mép trong
+      parts.push(rectEl(x0 + g * 3.1, y0 + g * 3.1, fw - g * 6.2, fh - g * 6.2, c2, 0.28 * th));
+      // 4 cụm đan dây Art Deco đối xứng tại 4 góc
+      [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        // Ô vuông góc ngoài
+        const ox = dx > 0 ? cx : cx - u * 1.35;
+        const oy = dy > 0 ? cy : cy - u * 1.35;
+        parts.push(rectEl(ox, oy, u * 1.35, u * 1.35, c1, sw));
+        // Ô vuông góc trong lồng lệch (tạo hiệu ứng đan chữ thập Art Deco)
+        const ix = dx > 0 ? cx + u * 0.62 : cx - u * 1.97;
+        const iy = dy > 0 ? cy + u * 0.62 : cy - u * 1.97;
+        parts.push(rectEl(ix, iy, u * 1.35, u * 1.35, c1, sw));
+        // Thanh nối vào 2 đường song song ngang & dọc
+        parts.push(pathEl(`M${(cx + dx * u * 1.35).toFixed(2)} ${(cy + dy * g).toFixed(2)} L${(cx + dx * inset).toFixed(2)} ${(cy + dy * g).toFixed(2)}`, c1, sw));
+        parts.push(pathEl(`M${(cx + dx * u * 1.97).toFixed(2)} ${(cy + dy * g * 2.2).toFixed(2)} L${(cx + dx * inset).toFixed(2)} ${(cy + dy * g * 2.2).toFixed(2)}`, c1, sw));
+        parts.push(pathEl(`M${(cx + dx * g).toFixed(2)} ${(cy + dy * u * 1.35).toFixed(2)} L${(cx + dx * g).toFixed(2)} ${(cy + dy * inset).toFixed(2)}`, c1, sw));
+        parts.push(pathEl(`M${(cx + dx * g * 2.2).toFixed(2)} ${(cy + dy * u * 1.97).toFixed(2)} L${(cx + dx * g * 2.2).toFixed(2)} ${(cy + dy * inset).toFixed(2)}`, c1, sw));
+      });
+    } else if (id === 'layered_geo_navy') {
+      // 14. Đa Tầng Hình Học (khối đa giác xếp tầng navy & dải ruy-băng chéo vàng kim 4 góc)
+      const g = Math.max(2.2, s * 0.02);
+      const cs = Math.max(15, s * 0.165);
+      const midTone = '#334E7B';
+      parts.push(rectEl(x0, y0, fw, fh, c1, 1.5 * th));
+      parts.push(rectEl(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.7 * th));
+      parts.push(rectEl(x0 + g * 1.85, y0 + g * 1.85, fw - g * 3.7, fh - g * 3.7, c1, 0.4 * th));
+      [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        // Lớp tam giác nền lớn
+        parts.push(polyEl([[cx, cy], [cx + dx * cs, cy], [cx, cy + dy * cs]], c1));
+        // Lớp vát trung gian tạo chiều sâu đa tầng
+        parts.push(polyEl([[cx, cy], [cx + dx * cs * 0.62, cy], [cx, cy + dy * cs * 0.62]], midTone));
+        // Dải ruy-băng vàng kim kép cắt chéo góc
+        parts.push(polyEl([
+          [cx + dx * cs * 0.66, cy],
+          [cx + dx * cs * 0.80, cy],
+          [cx, cy + dy * cs * 0.80],
+          [cx, cy + dy * cs * 0.66]
+        ], c2));
+        parts.push(lineEl(cx + dx * cs * 0.92, cy, cx, cy + dy * cs * 0.92, c2, 0.55 * th));
+      });
+    } else {
+      // 15. art_deco_royal — Art Deco Hoàng Gia (khung vát bậc hoàng gia, chỉ đôi vàng kim & hạt thoi giữa cạnh)
+      const g = Math.max(2.3, s * 0.02);
+      const ch = Math.max(7.5, s * 0.072);
+      const octPath = (ox0, oy0, ox1, oy1, cut) => [
+        `M${(ox0 + cut).toFixed(2)} ${oy0.toFixed(2)}`,
+        `L${(ox1 - cut).toFixed(2)} ${oy0.toFixed(2)}`,
+        `L${ox1.toFixed(2)} ${(oy0 + cut).toFixed(2)}`,
+        `L${ox1.toFixed(2)} ${(oy1 - cut).toFixed(2)}`,
+        `L${(ox1 - cut).toFixed(2)} ${oy1.toFixed(2)}`,
+        `L${(ox0 + cut).toFixed(2)} ${oy1.toFixed(2)}`,
+        `L${ox0.toFixed(2)} ${(oy1 - cut).toFixed(2)}`,
+        `L${ox0.toFixed(2)} ${(oy0 + cut).toFixed(2)} Z`
+      ].join(' ');
+      parts.push(rectEl(x0, y0, fw, fh, c1, 1.15 * th));
+      parts.push(pathEl(octPath(x0 + g * 0.6, y0 + g * 0.6, x1 - g * 0.6, y1 - g * 0.6, ch), c2, 0.85 * th));
+      parts.push(pathEl(octPath(x0 + g * 1.5, y0 + g * 1.5, x1 - g * 1.5, y1 - g * 1.5, ch * 0.82), c1, 0.55 * th));
+      // 4 góc trang trí Art Deco hình quạt/khánh
+      [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        parts.push(polyEl([[cx, cy], [cx + dx * ch * 0.72, cy], [cx, cy + dy * ch * 0.72]], c1));
+        parts.push(lineEl(cx + dx * ch * 0.3, cy + dy * ch * 0.3, cx + dx * ch * 1.15, cy + dy * ch * 1.15, c2, 0.65 * th));
+        parts.push(circEl(cx + dx * ch * 0.95, cy + dy * ch * 0.95, Math.max(0.8, g * 0.36), c2, c1, 0.3 * th));
+      });
+      // Hạt thoi vàng điểm nhấn tại trung điểm 4 cạnh
+      const r = Math.max(1.3, g * 0.62);
+      [[(x0 + x1) / 2, y0 + g * 0.6], [(x0 + x1) / 2, y1 - g * 0.6], [x0 + g * 0.6, (y0 + y1) / 2], [x1 - g * 0.6, (y0 + y1) / 2]].forEach(([mx, my]) => {
+        parts.push(polyEl([[mx, my - r], [mx + r * 1.35, my], [mx, my + r], [mx - r * 1.35, my]], c2, c1, 0.35 * th));
+      });
+    }
+
+    return `<svg viewBox="0 0 ${W.toFixed(2)} ${H.toFixed(2)}" preserveAspectRatio="none" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">${parts.join('')}</svg>`;
+  }
+
+  function drawCertFrameToCanvas(ctx, slotLeftMm, slotTopMm, wMm, hMm, mmToPx, frameCfg) {
+    if (!frameCfg || !frameCfg.enabled) return;
+    const tpl = CERT_FRAME_TEMPLATES.find((t) => t.id === frameCfg.styleId) || CERT_FRAME_TEMPLATES[0];
+    const c1 = frameCfg.color || tpl.defaultColor;
+    const c2 = tpl.accent || '#D4AF37';
+    const th = Number(frameCfg.thickness) || 1.0;
+
+    const pad = Math.min(wMm, hMm) * 0.015;
+    const x0 = slotLeftMm + pad, y0 = slotTopMm + pad;
+    const x1 = slotLeftMm + wMm - pad, y1 = slotTopMm + hMm - pad;
+    const fw = x1 - x0, fh = y1 - y0;
+    const s = Math.min(fw, fh);
+
+    const drawRect = (x, y, w, h, stroke, swMm, rxMm = 0, fill = null) => {
+      const px = mmToPx(x), py = mmToPx(y), pw = mmToPx(w), ph = mmToPx(h), r = mmToPx(rxMm);
+      ctx.beginPath();
+      if (r > 0.5) {
+        ctx.moveTo(px + r, py);
+        ctx.arcTo(px + pw, py, px + pw, py + ph, r);
+        ctx.arcTo(px + pw, py + ph, px, py + ph, r);
+        ctx.arcTo(px, py + ph, px, py, r);
+        ctx.arcTo(px, py, px + pw, py, r);
+        ctx.closePath();
+      } else {
+        ctx.rect(px, py, pw, ph);
+      }
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke && swMm > 0) { ctx.strokeStyle = stroke; ctx.lineWidth = mmToPx(swMm); ctx.stroke(); }
+    };
+    const drawPoly = (pts, fill, stroke = null, swMm = 0) => {
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        if (idx === 0) ctx.moveTo(mmToPx(p[0]), mmToPx(p[1]));
+        else ctx.lineTo(mmToPx(p[0]), mmToPx(p[1]));
+      });
+      ctx.closePath();
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke && swMm > 0) { ctx.strokeStyle = stroke; ctx.lineWidth = mmToPx(swMm); ctx.stroke(); }
+    };
+    const drawCirc = (cx, cy, rMm, fill, stroke = null, swMm = 0) => {
+      ctx.beginPath();
+      ctx.arc(mmToPx(cx), mmToPx(cy), mmToPx(rMm), 0, Math.PI * 2);
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke && swMm > 0) { ctx.strokeStyle = stroke; ctx.lineWidth = mmToPx(swMm); ctx.stroke(); }
+    };
+    const drawLine = (ax, ay, bx, by, stroke, swMm) => {
+      ctx.beginPath();
+      ctx.moveTo(mmToPx(ax), mmToPx(ay));
+      ctx.lineTo(mmToPx(bx), mmToPx(by));
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = mmToPx(swMm);
+      ctx.stroke();
+    };
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const id = tpl.id;
+    const corners4 = [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]];
+
+    if (id === 'classic_gold_double') {
+      const g = Math.max(2.2, s * 0.02);
+      const cs = Math.max(5.5, s * 0.055);
+      drawRect(x0, y0, fw, fh, c1, 1.45 * th);
+      drawRect(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.55 * th);
+      drawRect(x0 + g * 1.55, y0 + g * 1.55, fw - g * 3.1, fh - g * 3.1, c1, 0.35 * th);
+      corners4.forEach(([cx, cy, dx, dy]) => {
+        ctx.beginPath();
+        ctx.moveTo(mmToPx(cx + dx * g), mmToPx(cy + dy * cs));
+        ctx.lineTo(mmToPx(cx + dx * g), mmToPx(cy + dy * g));
+        ctx.lineTo(mmToPx(cx + dx * cs), mmToPx(cy + dy * g));
+        ctx.strokeStyle = c1; ctx.lineWidth = mmToPx(1.2 * th); ctx.stroke();
+        drawRect(cx + (dx > 0 ? g * 0.3 : -g * 1.6), cy + (dy > 0 ? g * 0.3 : -g * 1.6), g * 1.3, g * 1.3, c1, 0.45 * th, 0, c2);
+      });
+    } else if (id === 'navy_royal') {
+      const g = Math.max(2.4, s * 0.022);
+      const cs = Math.max(6, s * 0.065);
+      drawRect(x0, y0, fw, fh, c1, 1.8 * th);
+      drawRect(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.7 * th);
+      drawRect(x0 + g * 1.7, y0 + g * 1.7, fw - g * 3.4, fh - g * 3.4, c1, 0.4 * th);
+      corners4.forEach(([cx, cy, dx, dy]) => {
+        drawPoly([[cx, cy], [cx + dx * cs, cy], [cx + dx * (cs - g), cy + dy * g], [cx + dx * g, cy + dy * g], [cx + dx * g, cy + dy * (cs - g)], [cx, cy + dy * cs]], c2);
+        drawCirc(cx + dx * g * 2.1, cy + dy * g * 2.1, Math.max(0.7, g * 0.34), c1);
+      });
+    } else if (id === 'red_heritage') {
+      const g = Math.max(2.4, s * 0.022);
+      const cs = Math.max(6, s * 0.06);
+      drawRect(x0, y0, fw, fh, c1, 1.55 * th);
+      drawRect(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.8 * th);
+      drawRect(x0 + g * 1.8, y0 + g * 1.8, fw - g * 3.6, fh - g * 3.6, c1, 0.35 * th);
+      corners4.forEach(([cx, cy, dx, dy]) => {
+        ctx.beginPath();
+        ctx.moveTo(mmToPx(cx + dx * cs), mmToPx(cy + dy * g * 0.3));
+        ctx.quadraticCurveTo(mmToPx(cx + dx * g * 2.4), mmToPx(cy + dy * g * 2.4), mmToPx(cx + dx * g * 0.3), mmToPx(cy + dy * cs));
+        ctx.strokeStyle = c1; ctx.lineWidth = mmToPx(0.9 * th); ctx.stroke();
+        drawPoly([[cx + dx * g * 1.2, cy + dy * g * 0.4], [cx + dx * g * 2.0, cy + dy * g * 1.2], [cx + dx * g * 1.2, cy + dy * g * 2.0], [cx + dx * g * 0.4, cy + dy * g * 1.2]], c2, c1, 0.3 * th);
+      });
+    } else if (id === 'greek_meander') {
+      const band = Math.max(3.6, s * 0.03);
+      drawRect(x0, y0, fw, fh, c1, 0.95 * th);
+      drawRect(x0 + band, y0 + band, fw - band * 2, fh - band * 2, c1, 0.95 * th);
+      drawRect(x0 + band + 1.2, y0 + band + 1.2, fw - (band + 1.2) * 2, fh - (band + 1.2) * 2, c2, 0.4 * th);
+      const targetStep = Math.max(4.5, band * 1.35);
+      const spanX = Math.max(10, fw - band * 2);
+      const spanY = Math.max(10, fh - band * 2);
+      const cntX = Math.max(4, Math.round(spanX / targetStep));
+      const cntY = Math.max(4, Math.round(spanY / targetStep));
+      const stepX = spanX / cntX;
+      const stepY = spanY / cntY;
+      const drawZig = (px, py, ux, uy, nx, ny, count, stp) => {
+        ctx.beginPath();
+        for (let i = 0; i < count; i++) {
+          const bx = px + ux * (i * stp), by = py + uy * (i * stp);
+          ctx.moveTo(mmToPx(bx + nx * band * 0.22), mmToPx(by + ny * band * 0.22));
+          ctx.lineTo(mmToPx(bx + ux * stp * 0.72 + nx * band * 0.22), mmToPx(by + uy * stp * 0.72 + ny * band * 0.22));
+          ctx.lineTo(mmToPx(bx + ux * stp * 0.72 + nx * band * 0.78), mmToPx(by + uy * stp * 0.72 + ny * band * 0.78));
+          ctx.lineTo(mmToPx(bx + ux * stp * 0.28 + nx * band * 0.78), mmToPx(by + uy * stp * 0.28 + ny * band * 0.78));
+          ctx.lineTo(mmToPx(bx + ux * stp * 0.28 + nx * band * 0.50), mmToPx(by + uy * stp * 0.28 + ny * band * 0.50));
+        }
+        ctx.strokeStyle = c1; ctx.lineWidth = mmToPx(0.55 * th); ctx.stroke();
+      };
+      drawZig(x0 + band, y0, 1, 0, 0, 1, cntX, stepX);
+      drawZig(x0 + band, y1, 1, 0, 0, -1, cntX, stepX);
+      drawZig(x0, y0 + band, 0, 1, 1, 0, cntY, stepY);
+      drawZig(x1, y0 + band, 0, 1, -1, 0, cntY, stepY);
+      [[x0, y0], [x1 - band, y0], [x1 - band, y1 - band], [x0, y1 - band]].forEach(([cx, cy]) => {
+        drawRect(cx + band * 0.22, cy + band * 0.22, band * 0.56, band * 0.56, c1, 0.5 * th, 0, c2);
+      });
+    } else if (id === 'ornate_corner') {
+      const g = Math.max(2.2, s * 0.02);
+      const cs = Math.max(9, s * 0.095);
+      drawRect(x0, y0, fw, fh, c1, 1.15 * th);
+      drawRect(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.5 * th);
+      corners4.forEach(([cx, cy, dx, dy]) => {
+        ctx.beginPath();
+        ctx.moveTo(mmToPx(cx + dx * g), mmToPx(cy + dy * cs));
+        ctx.bezierCurveTo(mmToPx(cx + dx * g), mmToPx(cy + dy * cs * 0.35), mmToPx(cx + dx * cs * 0.35), mmToPx(cy + dy * g), mmToPx(cx + dx * cs), mmToPx(cy + dy * g));
+        ctx.strokeStyle = c1; ctx.lineWidth = mmToPx(1.25 * th); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(mmToPx(cx + dx * g * 1.9), mmToPx(cy + dy * cs * 0.78));
+        ctx.quadraticCurveTo(mmToPx(cx + dx * g * 2.2), mmToPx(cy + dy * g * 2.2), mmToPx(cx + dx * cs * 0.78), mmToPx(cy + dy * g * 1.9));
+        ctx.strokeStyle = c2; ctx.lineWidth = mmToPx(0.75 * th); ctx.stroke();
+        drawCirc(cx + dx * g * 1.7, cy + dy * g * 1.7, Math.max(0.85, g * 0.42), c1);
+      });
+    } else if (id === 'ribbon_corner') {
+      const cs = Math.max(10, s * 0.11);
+      const g = Math.max(2.2, s * 0.018);
+      drawRect(x0, y0, fw, fh, c1, 0.85 * th);
+      drawRect(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.45 * th);
+      corners4.forEach(([cx, cy, dx, dy]) => {
+        drawPoly([[cx, cy], [cx + dx * cs, cy], [cx, cy + dy * cs]], c1);
+        drawPoly([[cx + dx * (cs * 0.56), cy], [cx + dx * (cs * 0.76), cy], [cx, cy + dy * (cs * 0.76)], [cx, cy + dy * (cs * 0.56)]], c2);
+      });
+    } else if (id === 'diamond_filigree') {
+      const g = Math.max(2.8, s * 0.025);
+      drawRect(x0, y0, fw, fh, c1, 0.9 * th);
+      drawRect(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c1, 0.65 * th);
+      const step = Math.max(4.5, g * 1.85);
+      const r = g * 0.36;
+      const addD = (cx, cy) => drawPoly([[cx, cy - r], [cx + r * 1.15, cy], [cx, cy + r], [cx - r * 1.15, cy]], c2, c1, 0.25 * th);
+      for (let x = x0 + g + step * 0.5; x < x1 - g - step * 0.2; x += step) { addD(x, y0 + g * 0.5); addD(x, y1 - g * 0.5); }
+      for (let y = y0 + g + step * 0.5; y < y1 - g - step * 0.2; y += step) { addD(x0 + g * 0.5, y); addD(x1 - g * 0.5, y); }
+      [[x0 + g * 0.5, y0 + g * 0.5], [x1 - g * 0.5, y0 + g * 0.5], [x1 - g * 0.5, y1 - g * 0.5], [x0 + g * 0.5, y1 - g * 0.5]].forEach(([cx, cy]) => {
+        drawCirc(cx, cy, g * 0.38, c1);
+      });
+    } else if (id === 'bamboo_emerald') {
+      const rx = Math.max(4.5, s * 0.04);
+      const g = Math.max(2.4, s * 0.022);
+      drawRect(x0, y0, fw, fh, c1, 1.35 * th, rx);
+      drawRect(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.55 * th, Math.max(1.5, rx - g * 0.7));
+      [[x0 + rx * 0.65, y0 + rx * 0.65], [x1 - rx * 0.65, y0 + rx * 0.65], [x1 - rx * 0.65, y1 - rx * 0.65], [x0 + rx * 0.65, y1 - rx * 0.65]].forEach(([cx, cy]) => {
+        drawCirc(cx, cy, Math.max(1.0, g * 0.45), c2, c1, 0.4 * th);
+      });
+    } else if (id === 'minimal_exec') {
+      const g = Math.max(2.0, s * 0.018);
+      const cs = Math.max(8, s * 0.085);
+      drawRect(x0 + g * 0.5, y0 + g * 0.5, fw - g, fh - g, c1, 0.45 * th);
+      drawRect(x0 + g * 1.4, y0 + g * 1.4, fw - g * 2.8, fh - g * 2.8, c2, 0.35 * th);
+      corners4.forEach(([cx, cy, dx, dy]) => {
+        ctx.beginPath();
+        ctx.moveTo(mmToPx(cx), mmToPx(cy + dy * cs));
+        ctx.lineTo(mmToPx(cx), mmToPx(cy));
+        ctx.lineTo(mmToPx(cx + dx * cs), mmToPx(cy));
+        ctx.strokeStyle = c1; ctx.lineWidth = mmToPx(1.75 * th); ctx.stroke();
+      });
+    } else if (id === 'imperial_scroll') {
+      const g = Math.max(2.2, s * 0.02);
+      const cs = Math.max(7.5, s * 0.075);
+      drawRect(x0, y0, fw, fh, c1, 1.35 * th);
+      drawRect(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.5 * th);
+      drawRect(x0 + g * 2.1, y0 + g * 2.1, fw - g * 4.2, fh - g * 4.2, c1, 0.7 * th);
+      corners4.forEach(([cx, cy, dx, dy]) => {
+        const bx = cx + dx * g * 2.1, by = cy + dy * g * 2.1;
+        const p = cs * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(mmToPx(bx), mmToPx(by + dy * p));
+        ctx.lineTo(mmToPx(bx + dx * p), mmToPx(by + dy * p));
+        ctx.lineTo(mmToPx(bx + dx * p), mmToPx(by));
+        ctx.strokeStyle = c1; ctx.lineWidth = mmToPx(0.85 * th); ctx.stroke();
+        drawLine(bx + dx * p * 0.45, by, bx + dx * p * 0.45, by + dy * p * 0.45, c2, 0.6 * th);
+        drawLine(bx, by + dy * p * 0.45, bx + dx * p * 0.45, by + dy * p * 0.45, c2, 0.6 * th);
+      });
+    } else if (id === 'gold_bevel_navy') {
+      const band = Math.max(4.6, s * 0.046) * (0.72 + 0.28 * th);
+      const gap = Math.max(1.8, s * 0.015);
+      const arm = Math.max(14, s * 0.145);
+      const leg = Math.max(4.2, s * 0.042);
+      drawPoly([[x0, y0], [x1, y0], [x1 - band, y0 + band], [x0 + band, y0 + band]], c1);
+      drawPoly([[x1, y0], [x1, y1], [x1 - band, y1 - band], [x1 - band, y0 + band]], c1);
+      drawPoly([[x1, y1], [x0, y1], [x0 + band, y1 - band], [x1 - band, y1 - band]], c1);
+      drawPoly([[x0, y1], [x0, y0], [x0 + band, y0 + band], [x0 + band, y1 - band]], c1);
+      const c2Light = '#E2C16B';
+      const ix0 = x0 + band + gap, iy0 = y0 + band + gap;
+      const ix1 = x1 - band - gap, iy1 = y1 - band - gap;
+      [[ix0, iy0, 1, 1], [ix1, iy0, -1, 1], [ix1, iy1, -1, -1], [ix0, iy1, 1, -1]].forEach(([cx, cy, dx, dy]) => {
+        drawPoly([[cx, cy], [cx + dx * arm, cy], [cx + dx * (arm - leg * 0.85), cy + dy * leg], [cx + dx * leg, cy + dy * leg]], c2Light);
+        drawPoly([[cx, cy], [cx + dx * leg, cy + dy * leg], [cx + dx * leg, cy + dy * (arm - leg * 0.85)], [cx, cy + dy * arm]], c2);
+      });
+    } else if (id === 'crimson_black_ribbon') {
+      const b = Math.max(4.4, s * 0.044) * (0.72 + 0.28 * th);
+      const bDark = b * 0.68;
+      const splitX = fw * 0.74;
+      const splitY = fh * 0.16;
+      const ch = b * 1.15;
+      const blk = '#111827';
+      drawPoly([
+        [x0 + splitX - ch * 0.3, y0], [x1, y0], [x1, y0 + splitY + ch * 0.3],
+        [x1 - bDark, y0 + splitY + ch * 0.3], [x1 - bDark, y0 + bDark], [x0 + splitX - ch * 0.3, y0 + bDark]
+      ], blk);
+      drawPoly([
+        [x1 - splitX + ch * 0.3, y1], [x0, y1], [x0, y1 - splitY - ch * 0.3],
+        [x0 + bDark, y1 - splitY - ch * 0.3], [x0 + bDark, y1 - bDark], [x1 - splitX + ch * 0.3, y1 - bDark]
+      ], blk);
+      drawPoly([
+        [x0, y0], [x0 + splitX + ch * 0.45, y0], [x0 + splitX - ch * 0.55, y0 + b],
+        [x0 + b, y0 + b], [x0 + b, y1 - splitY - ch * 0.55], [x0, y1 - splitY + ch * 0.45]
+      ], c1);
+      drawPoly([
+        [x1, y1], [x1 - splitX - ch * 0.45, y1], [x1 - splitX + ch * 0.55, y1 - b],
+        [x1 - b, y1 - b], [x1 - b, y0 + splitY + ch * 0.55], [x1, y0 + splitY - ch * 0.45]
+      ], c1);
+      const trimPts = [
+        [x0 + b, y0 + b], [x0 + splitX - ch * 0.55, y0 + b], [x0 + splitX + ch * 0.45, y0 + bDark],
+        [x1 - bDark, y0 + bDark], [x1 - bDark, y0 + splitY - ch * 0.45], [x1 - b, y0 + splitY + ch * 0.55],
+        [x1 - b, y1 - b], [x1 - splitX + ch * 0.55, y1 - b], [x1 - splitX - ch * 0.45, y1 - bDark],
+        [x0 + bDark, y1 - bDark], [x0 + bDark, y1 - splitY + ch * 0.45], [x0 + b, y1 - splitY - ch * 0.55]
+      ];
+      drawPoly(trimPts, null, c2, 1.05 * th);
+      drawLine(x0 + splitX + ch * 0.45, y0, x0 + splitX - ch * 0.55, y0 + b, c2, 0.9 * th);
+      drawLine(x1, y0 + splitY - ch * 0.45, x1 - b, y0 + splitY + ch * 0.55, c2, 0.9 * th);
+      drawLine(x1 - splitX - ch * 0.45, y1, x1 - splitX + ch * 0.55, y1 - b, c2, 0.9 * th);
+      drawLine(x0, y1 - splitY + ch * 0.45, x0 + b, y1 - splitY - ch * 0.55, c2, 0.9 * th);
+    } else if (id === 'art_deco_weave') {
+      const g = Math.max(2.0, s * 0.017);
+      const u = Math.max(4.6, s * 0.042);
+      const sw = 0.72 * th;
+      const inset = u * 2.15;
+      drawLine(x0 + inset, y0 + g, x1 - inset, y0 + g, c1, sw);
+      drawLine(x0 + inset, y0 + g * 2.2, x1 - inset, y0 + g * 2.2, c1, sw);
+      drawLine(x0 + inset, y1 - g, x1 - inset, y1 - g, c1, sw);
+      drawLine(x0 + inset, y1 - g * 2.2, x1 - inset, y1 - g * 2.2, c1, sw);
+      drawLine(x0 + g, y0 + inset, x0 + g, y1 - inset, c1, sw);
+      drawLine(x0 + g * 2.2, y0 + inset, x0 + g * 2.2, y1 - inset, c1, sw);
+      drawLine(x1 - g, y0 + inset, x1 - g, y1 - inset, c1, sw);
+      drawLine(x1 - g * 2.2, y0 + inset, x1 - g * 2.2, y1 - inset, c1, sw);
+      drawRect(x0 + g * 3.1, y0 + g * 3.1, fw - g * 6.2, fh - g * 6.2, c2, 0.28 * th);
+      corners4.forEach(([cx, cy, dx, dy]) => {
+        const ox = dx > 0 ? cx : cx - u * 1.35;
+        const oy = dy > 0 ? cy : cy - u * 1.35;
+        drawRect(ox, oy, u * 1.35, u * 1.35, c1, sw);
+        const ix = dx > 0 ? cx + u * 0.62 : cx - u * 1.97;
+        const iy = dy > 0 ? cy + u * 0.62 : cy - u * 1.97;
+        drawRect(ix, iy, u * 1.35, u * 1.35, c1, sw);
+        drawLine(cx + dx * u * 1.35, cy + dy * g, cx + dx * inset, cy + dy * g, c1, sw);
+        drawLine(cx + dx * u * 1.97, cy + dy * g * 2.2, cx + dx * inset, cy + dy * g * 2.2, c1, sw);
+        drawLine(cx + dx * g, cy + dy * u * 1.35, cx + dx * g, cy + dy * inset, c1, sw);
+        drawLine(cx + dx * g * 2.2, cy + dy * u * 1.97, cx + dx * g * 2.2, cy + dy * inset, c1, sw);
+      });
+    } else if (id === 'layered_geo_navy') {
+      const g = Math.max(2.2, s * 0.02);
+      const cs = Math.max(15, s * 0.165);
+      const midTone = '#334E7B';
+      drawRect(x0, y0, fw, fh, c1, 1.5 * th);
+      drawRect(x0 + g, y0 + g, fw - g * 2, fh - g * 2, c2, 0.7 * th);
+      drawRect(x0 + g * 1.85, y0 + g * 1.85, fw - g * 3.7, fh - g * 3.7, c1, 0.4 * th);
+      corners4.forEach(([cx, cy, dx, dy]) => {
+        drawPoly([[cx, cy], [cx + dx * cs, cy], [cx, cy + dy * cs]], c1);
+        drawPoly([[cx, cy], [cx + dx * cs * 0.62, cy], [cx, cy + dy * cs * 0.62]], midTone);
+        drawPoly([
+          [cx + dx * cs * 0.66, cy], [cx + dx * cs * 0.80, cy],
+          [cx, cy + dy * cs * 0.80], [cx, cy + dy * cs * 0.66]
+        ], c2);
+        drawLine(cx + dx * cs * 0.92, cy, cx, cy + dy * cs * 0.92, c2, 0.55 * th);
+      });
+    } else {
+      // 15. art_deco_royal
+      const g = Math.max(2.3, s * 0.02);
+      const ch = Math.max(7.5, s * 0.072);
+      const drawOct = (ox0, oy0, ox1, oy1, cut, stroke, swMm) => {
+        drawPoly([
+          [ox0 + cut, oy0], [ox1 - cut, oy0], [ox1, oy0 + cut], [ox1, oy1 - cut],
+          [ox1 - cut, oy1], [ox0 + cut, oy1], [ox0, oy1 - cut], [ox0, oy0 + cut]
+        ], null, stroke, swMm);
+      };
+      drawRect(x0, y0, fw, fh, c1, 1.15 * th);
+      drawOct(x0 + g * 0.6, y0 + g * 0.6, x1 - g * 0.6, y1 - g * 0.6, ch, c2, 0.85 * th);
+      drawOct(x0 + g * 1.5, y0 + g * 1.5, x1 - g * 1.5, y1 - g * 1.5, ch * 0.82, c1, 0.55 * th);
+      corners4.forEach(([cx, cy, dx, dy]) => {
+        drawPoly([[cx, cy], [cx + dx * ch * 0.72, cy], [cx, cy + dy * ch * 0.72]], c1);
+        drawLine(cx + dx * ch * 0.3, cy + dy * ch * 0.3, cx + dx * ch * 1.15, cy + dy * ch * 1.15, c2, 0.65 * th);
+        drawCirc(cx + dx * ch * 0.95, cy + dy * ch * 0.95, Math.max(0.8, g * 0.36), c2, c1, 0.3 * th);
+      });
+      const r = Math.max(1.3, g * 0.62);
+      [[(x0 + x1) / 2, y0 + g * 0.6], [(x0 + x1) / 2, y1 - g * 0.6], [x0 + g * 0.6, (y0 + y1) / 2], [x1 - g * 0.6, (y0 + y1) / 2]].forEach(([mx, my]) => {
+        drawPoly([[mx, my - r], [mx + r * 1.35, my], [mx, my + r], [mx - r * 1.35, my]], c2, c1, 0.35 * th);
+      });
+    }
+    ctx.restore();
+  }
 
   const DEFAULT_UNIT_META = {
     CDMS: {
@@ -488,6 +1239,10 @@ window.CertificateBuilder = (() => {
     hoverFontPreview: null, // { blockKey, fontId } khi di chuột trên danh sách font
     stampSeed: Math.floor(Date.now() % 100000),
     previewPageIdx: 0,
+    frame: loadDefaultFrameLocal(),
+    historySearch: '',
+    historyUnitFilter: 'all',
+    historyOwnerFilter: 'all',
     unitHydrated: false
   };
 
@@ -495,6 +1250,13 @@ window.CertificateBuilder = (() => {
     showToast: () => {},
     openScaledA4Modal: null,
     playUploadAnimation: async () => {},
+    showConfirmDelete: (msg, onOk) => { if (typeof onOk === 'function') onOk(); },
+    getCurrentUser: () => null,
+    isAdmin: () => false,
+    getUsersBasic: () => [],
+    getCertHistory: () => [],
+    saveCertHistoryItem: async () => null,
+    deleteCertHistoryItem: async () => {},
     getCertAssets: () => ({}),
     saveCertUnitAssets: async () => {},
     getPositionsConfig: () => ({}),
@@ -554,7 +1316,8 @@ window.CertificateBuilder = (() => {
         return ny;
       })(),
       stampDiameterMm: Number.isFinite(Number(saved.stampDiameterMm)) ? Number(saved.stampDiameterMm) : DEFAULT_STAMP_DIAMETER_MM,
-      styles: saved.styles || null
+      styles: saved.styles || null,
+      frameDefault: saved.frameDefault || null
     };
   }
 
@@ -573,6 +1336,10 @@ window.CertificateBuilder = (() => {
     if (asset.styles && typeof asset.styles === 'object') {
       certState.styles = mergeStylesWithDefaults(asset.styles);
       saveStylesLocal();
+    }
+    if (asset.frameDefault && typeof asset.frameDefault === 'object') {
+      certState.frame = normalizeFrameConfig(asset.frameDefault);
+      saveDefaultFrameLocal(certState.frame);
     }
     certState.unitHydrated = true;
   }
@@ -1010,6 +1777,32 @@ window.CertificateBuilder = (() => {
     `;
   }
 
+  function renderFrameOverlayHtml(isHalf, interactive = false, slotIdx = 0) {
+    const f = certState.frame;
+    if (!f || !f.enabled) return '';
+    const ins = getActiveFrameInsets(f, isHalf);
+    const slotH = isHalf ? 148.5 : 297;
+    const wMm = Math.max(20, 210 - ins.left - ins.right);
+    const hMm = Math.max(20, slotH - ins.top - ins.bottom);
+    const handlesHtml = interactive ? `
+      <div class="cert-fh fh-nw" data-fh="nw" data-fhalf="${isHalf ? '1' : '0'}" title="Kéo góc trên-trái để chỉnh khung"></div>
+      <div class="cert-fh fh-n"  data-fh="n"  data-fhalf="${isHalf ? '1' : '0'}" title="Kéo cạnh trên để chỉnh khung"></div>
+      <div class="cert-fh fh-ne" data-fh="ne" data-fhalf="${isHalf ? '1' : '0'}" title="Kéo góc trên-phải để chỉnh khung"></div>
+      <div class="cert-fh fh-e"  data-fh="e"  data-fhalf="${isHalf ? '1' : '0'}" title="Kéo cạnh phải để chỉnh khung"></div>
+      <div class="cert-fh fh-se" data-fh="se" data-fhalf="${isHalf ? '1' : '0'}" title="Kéo góc dưới-phải để chỉnh khung"></div>
+      <div class="cert-fh fh-s"  data-fh="s"  data-fhalf="${isHalf ? '1' : '0'}" title="Kéo cạnh dưới để chỉnh khung"></div>
+      <div class="cert-fh fh-sw" data-fh="sw" data-fhalf="${isHalf ? '1' : '0'}" title="Kéo góc dưới-trái để chỉnh khung"></div>
+      <div class="cert-fh fh-w"  data-fh="w"  data-fhalf="${isHalf ? '1' : '0'}" title="Kéo cạnh trái để chỉnh khung"></div>
+    ` : '';
+    return `
+      <div class="cert-frame-overlay ${interactive ? 'is-interactive' : ''}" data-frame-slot="${slotIdx}"
+        style="left:${ins.left}mm;top:${ins.top}mm;width:${wMm.toFixed(2)}mm;height:${hMm.toFixed(2)}mm;">
+        <div class="cert-frame-svg-wrap">${buildFrameSvgMarkup(f, wMm, hMm, false)}</div>
+        ${handlesHtml}
+      </div>
+    `;
+  }
+
   function renderCertificatePageHtml(pageIndex = 0, interactive = false) {
     const students = getStudentList();
     const perPage = certState.perPage === 2 ? 2 : 1;
@@ -1020,7 +1813,8 @@ window.CertificateBuilder = (() => {
 
     if (perPage === 1) {
       return `
-        <div class="a4-page cert-a4-page mode-single">
+        <div class="a4-page cert-a4-page mode-single" data-cert-slot-box="single">
+          ${renderFrameOverlayHtml(false, interactive, 0)}
           ${renderSingleCertBlockHtml(students[safePage], safePage, false, interactive, mediaPlan)}
         </div>
       `;
@@ -1029,9 +1823,14 @@ window.CertificateBuilder = (() => {
     const idx2 = idx1 + 1;
     return `
       <div class="a4-page cert-a4-page mode-two">
-        <div class="cert-half-slot">${renderSingleCertBlockHtml(students[idx1], idx1, true, interactive, mediaPlan)}</div>
+        <div class="cert-half-slot" data-cert-slot-box="half">
+          ${renderFrameOverlayHtml(true, interactive, 0)}
+          ${renderSingleCertBlockHtml(students[idx1], idx1, true, interactive, mediaPlan)}
+        </div>
         ${certState.showCutLine ? '<div class="cert-cut-divider"></div>' : '<div class="cert-cut-spacer"></div>'}
-        <div class="cert-half-slot">${idx2 < students.length ? renderSingleCertBlockHtml(students[idx2], idx2, true, interactive, mediaPlan) : ''}</div>
+        <div class="cert-half-slot" data-cert-slot-box="half">
+          ${idx2 < students.length ? `${renderFrameOverlayHtml(true, interactive, 1)}${renderSingleCertBlockHtml(students[idx2], idx2, true, interactive, mediaPlan)}` : ''}
+        </div>
       </div>
     `;
   }
@@ -1208,11 +2007,15 @@ window.CertificateBuilder = (() => {
     });
     y += gap5;
 
-    // 7. Khối ký bên phải (cột rộng 96mm, lề phải 22mm)
+    // 7. Khối ký bên phải — THỨ TỰ LỚP CHUẨN VĂN THƯ:
+    //    Lớp 1 (dưới cùng): Ngày tháng, Chức vụ & Tên người ký
+    //    Lớp 2 (giữa):      Chữ ký người có thẩm quyền
+    //    Lớp 3 (TRÊN CÙNG): Con dấu đỏ (vẽ sau cùng bằng source-over để mực đỏ nằm TRÊN chữ ký & tên!)
     const signRightEdge = pageWpx - mmToPx(22);
     const signLeftEdge = signRightEdge - mmToPx(96);
     const signCenterX = (signLeftEdge + signRightEdge) / 2;
 
+    // LỚP 1: Ngày tháng, Chức vụ & Tên người ký
     ctx.font = canvasFontSpec(rDate, dateFontPx);
     drawLineWithUnderline(ctx, rDate.text, anchorXForAlign(rDate.align, signLeftEdge, signRightEdge), y, dateFontPx, rDate.color, st.date.underline, rDate.align);
     y += dateFontPx * 1.45;
@@ -1222,14 +2025,23 @@ window.CertificateBuilder = (() => {
     y += titleFontPx * 1.4;
 
     const sigCenterY = y + sigBoxH * 0.52;
+    const signerNameY = y + sigBoxH;
+    ctx.font = canvasFontSpec(rSName, signerNamePx);
+    drawLineWithUnderline(ctx, rSName.text, anchorXForAlign(rSName.align, signLeftEdge, signRightEdge), signerNameY, signerNamePx, rSName.color, st.signerName.underline, rSName.align);
+
+    // LỚP 2 (GIỮA): Chữ ký đè lên trên chức vụ & tên người ký nếu chạm
     if (sigImg) {
       const maxSigW = mmToPx(44), maxSigH = mmToPx(24);
       const ratio = Math.min(maxSigW / (sigImg.naturalWidth || 1), maxSigH / (sigImg.naturalHeight || 1));
       const dw = (sigImg.naturalWidth || 1) * ratio;
       const dh = (sigImg.naturalHeight || 1) * ratio;
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(sigImg, signCenterX - dw / 2, sigCenterY - dh / 2, dw, dh);
+      ctx.restore();
     }
 
+    // LỚP 3 (TRÊN CÙNG): Con dấu đỏ đè lên trên cùng (source-over trên nền PNG trong suốt -> mực đỏ nổi hẳn lên trên chữ ký & tên!)
     if (stampImg) {
       const v = variationObj || getNaturalStampVariation(studentIdx);
       const stampPx = mmToPx(Number(certState.stampDiameterMm) || DEFAULT_STAMP_DIAMETER_MM);
@@ -1240,16 +2052,12 @@ window.CertificateBuilder = (() => {
 
       ctx.save();
       ctx.globalAlpha = v.opacity;
-      ctx.globalCompositeOperation = 'multiply';
+      ctx.globalCompositeOperation = 'source-over';
       ctx.translate(stampCx, stampCy);
       ctx.rotate((v.rotDeg * Math.PI) / 180);
       ctx.drawImage(stampImg, -stampPx / 2, -stampPx / 2, stampPx, stampPx);
       ctx.restore();
     }
-
-    y += sigBoxH;
-    ctx.font = canvasFontSpec(rSName, signerNamePx);
-    drawLineWithUnderline(ctx, rSName.text, anchorXForAlign(rSName.align, signLeftEdge, signRightEdge), y, signerNamePx, rSName.color, st.signerName.underline, rSName.align);
   }
 
   async function exportCertificatesPdf() {
@@ -1302,11 +2110,20 @@ window.CertificateBuilder = (() => {
         ctx.fillRect(0, 0, pageWpx, pageHpx);
 
         const varFor = (idx) => (mediaPlan.variations && mediaPlan.variations[idx]) || getNaturalStampVariation(idx);
+        const fCfg = certState.frame;
         if (perPage === 1) {
+          if (fCfg && fCfg.enabled) {
+            const ins = getActiveFrameInsets(fCfg, false);
+            drawCertFrameToCanvas(ctx, ins.left, ins.top, 210 - ins.left - ins.right, 297 - ins.top - ins.bottom, mmToPx, fCfg);
+          }
           drawSingleCertToCanvas(ctx, pageWpx, 0, pageHpx, mmToPx, students[p], p, sigFor(p), stampFor(p), varFor(p));
         } else {
           const halfH = pageHpx / 2;
           const idx1 = p * 2, idx2 = idx1 + 1;
+          if (fCfg && fCfg.enabled) {
+            const ins = getActiveFrameInsets(fCfg, true);
+            drawCertFrameToCanvas(ctx, ins.left, ins.top, 210 - ins.left - ins.right, 148.5 - ins.top - ins.bottom, mmToPx, fCfg);
+          }
           drawSingleCertToCanvas(ctx, pageWpx, 0, halfH, mmToPx, students[idx1], idx1, sigFor(idx1), stampFor(idx1), varFor(idx1));
           if (certState.showCutLine) {
             ctx.save();
@@ -1315,6 +2132,10 @@ window.CertificateBuilder = (() => {
             ctx.restore();
           }
           if (idx2 < students.length) {
+            if (fCfg && fCfg.enabled) {
+              const ins = getActiveFrameInsets(fCfg, true);
+              drawCertFrameToCanvas(ctx, ins.left, 148.5 + ins.top, 210 - ins.left - ins.right, 148.5 - ins.top - ins.bottom, mmToPx, fCfg);
+            }
             drawSingleCertToCanvas(ctx, pageWpx, halfH, halfH, mmToPx, students[idx2], idx2, sigFor(idx2), stampFor(idx2), varFor(idx2));
           }
         }
@@ -1844,9 +2665,82 @@ window.CertificateBuilder = (() => {
         </div>
       </div>
 
+      <!-- 6. Khung viền chứng chỉ (tích chọn để bật/tắt, kéo trực tiếp trên A4 & lưu mặc định) -->
+      ${renderFrameSectionControlsHtml()}
+
       <div class="ext-export-bar">
         <button type="button" class="btn btn-glass ext-mob-zoom-btn" id="extMobZoomBtn">👁 Xem chứng chỉ</button>
+        <button type="button" class="btn btn-primary" id="certSaveHistoryBtn" title="Lưu lại bản chứng chỉ này vào Lịch sử theo tài khoản đăng nhập">💾 Lưu lịch sử</button>
         <button type="button" class="btn btn-danger" id="certExportPdfBtn">📕 Xuất PDF chứng chỉ (${students.length} bản • ${totalPages} trang)</button>
+      </div>
+    `;
+  }
+
+  function renderFrameSectionControlsHtml() {
+    const f = normalizeFrameConfig(certState.frame);
+    certState.frame = f;
+    const isHalf = certState.perPage === 2;
+    const ins = getActiveFrameInsets(f, isHalf);
+    const avgX = Math.round(((ins.left + ins.right) / 2) * 10) / 10;
+    const avgY = Math.round(((ins.top + ins.bottom) / 2) * 10) / 10;
+    const maxY = isHalf ? 24 : 60;
+    const frameSwatches = ['#B8860B', '#2F5496', '#B91C1C', '#0F766E', '#1E293B'];
+
+    return `
+      <div class="cert-frame-box" id="certFrameSectionBox">
+        <div class="cert-frame-head">
+          <label class="cert-frame-toggle-lbl">
+            <input type="checkbox" id="certFrameEnabledCb" ${f.enabled ? 'checked' : ''} />
+            <span>6. Khung viền chứng chỉ</span>
+          </label>
+          <button type="button" class="btn btn-xs btn-success" id="certSaveFrameDefaultBtn" title="Lưu trạng thái, kiểu khung, màu & kích thước hiện tại làm mặc định cho các chứng chỉ sau">⭐ Lưu mặc định</button>
+        </div>
+
+        <div class="cert-frame-body ${f.enabled ? '' : 'hidden'}" id="certFrameControlsBody">
+          <div class="field-hint" style="margin-bottom:8px;">
+            Chọn 1 trong <strong>15 mẫu khung vector</strong> dưới đây — có thể <strong>kéo trực tiếp 8 chấm xanh trên khung biểu mẫu A4</strong> bên phải để nới rộng / thu gọn tuỳ ý.
+          </div>
+
+          <div class="cert-frame-grid" id="certFrameGrid">
+            ${CERT_FRAME_TEMPLATES.map((tpl) => {
+              const active = f.styleId === tpl.id;
+              const previewCfg = { ...f, enabled: true, styleId: tpl.id, color: active ? f.color : tpl.defaultColor };
+              return `
+                <button type="button" class="cert-frame-card ${active ? 'active' : ''}" data-frame-id="${tpl.id}" title="${U().escapeHtml(tpl.name)}">
+                  <div class="cert-frame-thumb">${buildFrameSvgMarkup(previewCfg, 100, 72, true)}</div>
+                  <span class="cert-frame-card-lbl">${U().escapeHtml(tpl.name)}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="cert-frame-opts-row">
+            <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span style="font-size:12px;font-weight:700;">Màu khung:</span>
+              <input type="color" id="certFrameColorInp" value="${U().escapeHtml(f.color)}" title="Chọn màu khung tuỳ ý" />
+              ${frameSwatches.map((hex) => `<button type="button" class="cert-wt-swatch ${String(f.color).toLowerCase() === hex.toLowerCase() ? 'active' : ''}" data-frame-color="${hex}" style="background:${hex};" title="${hex}"></button>`).join('')}
+            </div>
+            <div style="display:inline-flex;align-items:center;gap:6px;">
+              <span style="font-size:12px;font-weight:700;">Độ dày: <strong id="certFrameThickVal">${f.thickness.toFixed(1)}x</strong></span>
+              <input type="range" id="certFrameThickRange" min="0.6" max="1.8" step="0.1" value="${f.thickness}" style="width:92px;accent-color:var(--primary);" />
+            </div>
+          </div>
+
+          <div class="cert-stamp-sliders-box" style="margin-top:8px;">
+            <div class="cert-slider-line">
+              <label for="certFrameMarginXRange">Lề Trái/Phải: <strong id="certFrameMarginXVal">${ins.left} / ${ins.right} mm</strong></label>
+              <input type="range" id="certFrameMarginXRange" min="2.5" max="45" step="0.5" value="${avgX}" />
+            </div>
+            <div class="cert-slider-line">
+              <label for="certFrameMarginYRange">Lề Trên/Dưới: <strong id="certFrameMarginYVal">${ins.top} / ${ins.bottom} mm</strong></label>
+              <input type="range" id="certFrameMarginYRange" min="2.5" max="${maxY}" step="0.5" value="${avgY}" />
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px;">
+              <span class="field-hint">Tự tách riêng kích thước cho chế độ 1 và 2 chứng chỉ/trang</span>
+              <button type="button" class="btn btn-xs btn-glass" id="certResetFrameMarginsBtn">↺ Cân đều</button>
+            </div>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -1927,6 +2821,91 @@ window.CertificateBuilder = (() => {
     if (savedWinY > 0 && window.innerWidth <= 1120) window.scrollTo(0, savedWinY);
   }
 
+  function syncFrameMarginInputs(containerEl) {
+    if (!containerEl || !certState.frame) return;
+    const isHalf = certState.perPage === 2;
+    const ins = getActiveFrameInsets(certState.frame, isHalf);
+    const lx = containerEl.querySelector('#certFrameMarginXVal');
+    if (lx) lx.textContent = `${ins.left} / ${ins.right} mm`;
+    const ly = containerEl.querySelector('#certFrameMarginYVal');
+    if (ly) ly.textContent = `${ins.top} / ${ins.bottom} mm`;
+    const rx = containerEl.querySelector('#certFrameMarginXRange');
+    if (rx) rx.value = String(Math.round(((ins.left + ins.right) / 2) * 10) / 10);
+    const ry = containerEl.querySelector('#certFrameMarginYRange');
+    if (ry) ry.value = String(Math.round(((ins.top + ins.bottom) / 2) * 10) / 10);
+  }
+
+  function bindFrameDragHandles(host, containerEl) {
+    if (!host || !certState.frame || !certState.frame.enabled) return;
+    host.querySelectorAll('.cert-fh[data-fh]').forEach((handle) => {
+      handle.onclick = (e) => e.stopPropagation();
+      handle.onpointerdown = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const dir = handle.dataset.fh;
+        const isHalf = handle.dataset.fhalf === '1';
+        const slotEl = handle.closest('[data-cert-slot-box]');
+        if (!slotEl) return;
+        const slotRect = slotEl.getBoundingClientRect();
+        if (!slotRect.width || !slotRect.height) return;
+
+        const slotHeightMm = isHalf ? 148.5 : 297;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const startIns = { ...getActiveFrameInsets(certState.frame, isHalf) };
+        const overlays = Array.from(host.querySelectorAll('.cert-frame-overlay'));
+        let rafId = 0;
+        let latestIns = { ...startIns };
+
+        try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+        document.body.classList.add('cert-dragging-frame');
+
+        const paintOverlayLive = () => {
+          rafId = 0;
+          const wMm = Math.max(20, 210 - latestIns.left - latestIns.right);
+          const hMm = Math.max(20, slotHeightMm - latestIns.top - latestIns.bottom);
+          overlays.forEach((ov) => {
+            ov.style.left = `${latestIns.left}mm`;
+            ov.style.top = `${latestIns.top}mm`;
+            ov.style.width = `${wMm.toFixed(2)}mm`;
+            ov.style.height = `${hMm.toFixed(2)}mm`;
+          });
+          syncFrameMarginInputs(containerEl);
+        };
+
+        const onMove = (ev) => {
+          ev.preventDefault();
+          const dxMm = ((ev.clientX - startX) / slotRect.width) * 210;
+          const dyMm = ((ev.clientY - startY) / slotRect.height) * slotHeightMm;
+          const next = { ...startIns };
+          if (dir.includes('w')) next.left = startIns.left + dxMm;
+          if (dir.includes('e')) next.right = startIns.right - dxMm;
+          if (dir.includes('n')) next.top = startIns.top + dyMm;
+          if (dir.includes('s')) next.bottom = startIns.bottom - dyMm;
+          latestIns = clampFrameInsets(next, isHalf);
+          if (isHalf) certState.frame.half = latestIns;
+          else certState.frame.single = latestIns;
+          if (!rafId) rafId = requestAnimationFrame(paintOverlayLive);
+        };
+
+        const onEnd = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onEnd);
+          window.removeEventListener('pointercancel', onEnd);
+          document.body.classList.remove('cert-dragging-frame');
+          if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+          syncFrameMarginInputs(containerEl);
+          // Re-render SVG crisp geometry for the new frame dimensions without moving scroll!
+          refreshLiveCertPreview(containerEl);
+        };
+
+        window.addEventListener('pointermove', onMove, { passive: false });
+        window.addEventListener('pointerup', onEnd);
+        window.addEventListener('pointercancel', onEnd);
+      };
+    });
+  }
+
   function bindPreviewBlockClicks(host, containerEl) {
     if (!host) return;
     host.querySelectorAll('[data-cert-pick]').forEach((el) => {
@@ -1937,6 +2916,7 @@ window.CertificateBuilder = (() => {
         refreshLiveCertPreview(containerEl);
       };
     });
+    bindFrameDragHandles(host, containerEl);
   }
 
   function bindWordToolbarEvents(containerEl) {
@@ -2417,6 +3397,7 @@ window.CertificateBuilder = (() => {
         stampOffsetYMm: certState.stampOffsetYMm,
         stampDiameterMm: certState.stampDiameterMm,
         styles: JSON.parse(JSON.stringify(certState.styles)),
+        frameDefault: normalizeFrameConfig(certState.frame),
         ...patch,
         signatures: nextSigs,
         stamps: nextStamps,
@@ -2543,6 +3524,134 @@ window.CertificateBuilder = (() => {
       };
     }
 
+    // === 6. KHUNG VIỀN CHỨNG CHỈ EVENT BINDERS ===
+    const frameCb = containerEl.querySelector('#certFrameEnabledCb');
+    if (frameCb) {
+      frameCb.onchange = () => {
+        certState.frame.enabled = frameCb.checked;
+        const body = containerEl.querySelector('#certFrameControlsBody');
+        if (body) body.classList.toggle('hidden', !frameCb.checked);
+        refresh();
+      };
+    }
+
+    containerEl.querySelectorAll('#certFrameGrid [data-frame-id]').forEach((btn) => {
+      btn.onclick = () => {
+        const fid = btn.dataset.frameId;
+        const tpl = CERT_FRAME_TEMPLATES.find((t) => t.id === fid);
+        certState.frame.styleId = fid;
+        if (tpl) {
+          certState.frame.color = tpl.defaultColor;
+          const ci = containerEl.querySelector('#certFrameColorInp');
+          if (ci) ci.value = tpl.defaultColor;
+          containerEl.querySelectorAll('[data-frame-color]').forEach((sw) => {
+            sw.classList.toggle('active', sw.dataset.frameColor.toLowerCase() === tpl.defaultColor.toLowerCase());
+          });
+        }
+        containerEl.querySelectorAll('#certFrameGrid [data-frame-id]').forEach((x) => {
+          x.classList.toggle('active', x.dataset.frameId === fid);
+        });
+        refresh();
+      };
+    });
+
+    const applyFrameColor = (hex) => {
+      certState.frame.color = hex;
+      const ci = containerEl.querySelector('#certFrameColorInp');
+      if (ci && ci.value.toLowerCase() !== hex.toLowerCase()) ci.value = hex;
+      containerEl.querySelectorAll('[data-frame-color]').forEach((sw) => {
+        sw.classList.toggle('active', sw.dataset.frameColor.toLowerCase() === hex.toLowerCase());
+      });
+      // Update active card thumbnail color too
+      const activeThumb = containerEl.querySelector(`#certFrameGrid [data-frame-id="${certState.frame.styleId}"] .cert-frame-thumb`);
+      if (activeThumb) activeThumb.innerHTML = buildFrameSvgMarkup({ ...certState.frame, enabled: true }, 100, 72, true);
+      refresh();
+    };
+    const frameColorInp = containerEl.querySelector('#certFrameColorInp');
+    if (frameColorInp) frameColorInp.oninput = () => applyFrameColor(frameColorInp.value);
+    containerEl.querySelectorAll('[data-frame-color]').forEach((sw) => {
+      sw.onclick = () => applyFrameColor(sw.dataset.frameColor);
+    });
+
+    const frameThickR = containerEl.querySelector('#certFrameThickRange');
+    if (frameThickR) {
+      frameThickR.oninput = () => {
+        certState.frame.thickness = Number(frameThickR.value) || 1.0;
+        const lbl = containerEl.querySelector('#certFrameThickVal');
+        if (lbl) lbl.textContent = `${certState.frame.thickness.toFixed(1)}x`;
+        refresh();
+      };
+    }
+
+    const frameMXR = containerEl.querySelector('#certFrameMarginXRange');
+    if (frameMXR) {
+      frameMXR.oninput = () => {
+        const isHalf = certState.perPage === 2;
+        const v = Number(frameMXR.value) || 10;
+        const cur = getActiveFrameInsets(certState.frame, isHalf);
+        const next = clampFrameInsets({ ...cur, left: v, right: v }, isHalf);
+        if (isHalf) certState.frame.half = next;
+        else certState.frame.single = next;
+        syncFrameMarginInputs(containerEl);
+        refresh();
+      };
+    }
+    const frameMYR = containerEl.querySelector('#certFrameMarginYRange');
+    if (frameMYR) {
+      frameMYR.oninput = () => {
+        const isHalf = certState.perPage === 2;
+        const v = Number(frameMYR.value) || (isHalf ? 6 : 12);
+        const cur = getActiveFrameInsets(certState.frame, isHalf);
+        const next = clampFrameInsets({ ...cur, top: v, bottom: v }, isHalf);
+        if (isHalf) certState.frame.half = next;
+        else certState.frame.single = next;
+        syncFrameMarginInputs(containerEl);
+        refresh();
+      };
+    }
+
+    const resetFrameBtn = containerEl.querySelector('#certResetFrameMarginsBtn');
+    if (resetFrameBtn) {
+      resetFrameBtn.onclick = () => {
+        const isHalf = certState.perPage === 2;
+        if (isHalf) certState.frame.half = { ...DEFAULT_FRAME_CFG.half };
+        else certState.frame.single = { ...DEFAULT_FRAME_CFG.single };
+        syncFrameMarginInputs(containerEl);
+        refresh();
+      };
+    }
+
+    const saveFrameDefBtn = containerEl.querySelector('#certSaveFrameDefaultBtn');
+    if (saveFrameDefBtn) {
+      saveFrameDefBtn.onclick = async () => {
+        const normalized = normalizeFrameConfig(certState.frame);
+        certState.frame = normalized;
+        saveDefaultFrameLocal(normalized);
+        await persistUnitAssetPatch({ frameDefault: normalized });
+        hostCallbacks.showToast(
+          normalized.enabled
+            ? `Đã lưu khung mặc định cho các chứng chỉ sau (${certState.unitKey})!`
+            : `Đã lưu mặc định: Không dùng khung viền cho các chứng chỉ sau!`,
+          'success',
+          2600
+        );
+      };
+    }
+
+    // === LƯU LỊCH SỬ XUẤT FILE CHỨNG CHỈ ===
+    const saveHistBtn = containerEl.querySelector('#certSaveHistoryBtn');
+    if (saveHistBtn) {
+      saveHistBtn.onclick = async () => {
+        if (typeof hostCallbacks.saveCertHistoryItem !== 'function') return;
+        const snap = buildCurrentCertSnapshot();
+        const saved = await hostCallbacks.saveCertHistoryItem(snap);
+        if (saved) {
+          refreshCertHistoryPanel(containerEl);
+          hostCallbacks.showToast(`Đã lưu "${snap.title}" (${snap.studentCount} HV) vào Lịch sử chứng chỉ!`, 'success', 2600);
+        }
+      };
+    }
+
     const expBtn = containerEl.querySelector('#certExportPdfBtn');
     if (expBtn) {
       expBtn.onclick = async () => {
@@ -2554,6 +3663,244 @@ window.CertificateBuilder = (() => {
         }
       };
     }
+
+    bindCertHistoryEvents(containerEl.querySelector('#certHistoryPanelSection'), containerEl, rerenderAll);
+  }
+
+  // ==================== LỊCH SỬ XUẤT CHỨNG CHỈ (RIÊNG THEO TÀI KHOẢN / QUẢN TRỊ VIÊN XEM ĐƯỢC THÀNH VIÊN) ====================
+  function buildCurrentCertSnapshot() {
+    const students = getStudentList();
+    const perPage = certState.perPage === 2 ? 2 : 1;
+    const pageCount = Math.max(1, Math.ceil(students.length / perPage));
+    const firstCourseLine = String(certState.courseContent || '').split(/\r?\n/).map((s) => s.trim()).find(Boolean) || '';
+    const title = (firstCourseLine || certState.certHeading || 'Chứng chỉ chiêu sinh').slice(0, 90);
+    return {
+      title,
+      unitKey: certState.unitKey,
+      unitLine1: certState.unitLine1,
+      unitLine2: certState.unitLine2,
+      certHeading: certState.certHeading,
+      namePrefix: certState.namePrefix,
+      syncPrefixWithStudent: !!certState.syncPrefixWithStudent,
+      leadText: certState.leadText,
+      courseContent: certState.courseContent,
+      place: certState.place,
+      day: certState.day,
+      month: certState.month,
+      year: certState.year,
+      signerTitle: certState.signerTitle,
+      signerName: certState.signerName,
+      perPage,
+      showCutLine: !!certState.showCutLine,
+      studentsText: certState.studentsText,
+      studentCount: students.length,
+      pageCount,
+      stampDiameterMm: certState.stampDiameterMm,
+      stampOffsetXMm: certState.stampOffsetXMm,
+      stampOffsetYMm: certState.stampOffsetYMm,
+      sigRandomCount: certState.sigRandomCount,
+      stampRandomCount: certState.stampRandomCount,
+      fixedSigIdx: certState.fixedSigIdx,
+      fixedStampIdx: certState.fixedStampIdx,
+      stampSeed: certState.stampSeed,
+      styles: JSON.parse(JSON.stringify(certState.styles)),
+      frame: normalizeFrameConfig(certState.frame)
+    };
+  }
+
+  function applyCertHistorySnapshot(item) {
+    if (!item || typeof item !== 'object') return;
+    certState.unitKey = item.unitKey || 'CDMS';
+    certState.unitLine1 = item.unitLine1 !== undefined ? item.unitLine1 : certState.unitLine1;
+    certState.unitLine2 = item.unitLine2 !== undefined ? item.unitLine2 : certState.unitLine2;
+    certState.certHeading = item.certHeading || 'CHỨNG NHẬN';
+    certState.namePrefix = item.namePrefix !== undefined ? item.namePrefix : 'Ông/bà:';
+    certState.syncPrefixWithStudent = item.syncPrefixWithStudent !== undefined ? !!item.syncPrefixWithStudent : true;
+    certState.leadText = item.leadText || 'Đã hoàn thành khoá tập huấn';
+    certState.courseContent = item.courseContent || '';
+    certState.place = item.place || 'Hà Nội';
+    certState.day = item.day || certState.day;
+    certState.month = item.month || certState.month;
+    certState.year = item.year || certState.year;
+    certState.signerTitle = item.signerTitle || 'Giám đốc';
+    certState.signerName = item.signerName || '';
+    certState.perPage = item.perPage === 2 ? 2 : 1;
+    certState.showCutLine = !!item.showCutLine;
+    certState.studentsText = item.studentsText || '';
+    certState.stampDiameterMm = Number.isFinite(Number(item.stampDiameterMm)) ? Number(item.stampDiameterMm) : DEFAULT_STAMP_DIAMETER_MM;
+    certState.stampOffsetXMm = Number.isFinite(Number(item.stampOffsetXMm)) ? Number(item.stampOffsetXMm) : DEFAULT_STAMP_OFFSET_X_MM;
+    certState.stampOffsetYMm = Number.isFinite(Number(item.stampOffsetYMm)) ? Number(item.stampOffsetYMm) : DEFAULT_STAMP_OFFSET_Y_MM;
+    certState.sigRandomCount = Number(item.sigRandomCount) || 0;
+    certState.stampRandomCount = Number(item.stampRandomCount) || 0;
+    certState.fixedSigIdx = Number(item.fixedSigIdx) || 0;
+    certState.fixedStampIdx = Number(item.fixedStampIdx) || 0;
+    certState.stampSeed = Number(item.stampSeed) || certState.stampSeed;
+    if (item.styles && typeof item.styles === 'object') {
+      certState.styles = mergeStylesWithDefaults(item.styles);
+      saveStylesLocal();
+    }
+    if (item.frame && typeof item.frame === 'object') {
+      certState.frame = normalizeFrameConfig(item.frame);
+    }
+    certState.previewPageIdx = 0;
+    certState.unitHydrated = true;
+  }
+
+  let _lastHistoryContainerEl = null;
+  let _lastRerenderAll = null;
+
+  function renderCertHistorySectionHtml() {
+    const isAdmin = !!(hostCallbacks.isAdmin && hostCallbacks.isAdmin());
+    const curUser = hostCallbacks.getCurrentUser ? hostCallbacks.getCurrentUser() : null;
+    const allItems = (hostCallbacks.getCertHistory ? hostCallbacks.getCertHistory() : []).filter(Boolean);
+    const normQ = U().normalizeText(certState.historySearch || '').trim();
+
+    const filtered = allItems.filter((it) => {
+      if (certState.historyUnitFilter !== 'all' && (it.unitKey || 'CDMS') !== certState.historyUnitFilter) return false;
+      if (isAdmin) {
+        if (certState.historyOwnerFilter === 'mine' && curUser && it.ownerId !== curUser.id) return false;
+        if (certState.historyOwnerFilter !== 'all' && certState.historyOwnerFilter !== 'mine' && it.ownerId !== certState.historyOwnerFilter) return false;
+      }
+      if (!normQ) return true;
+      return U().normalizeText(`${it.title || ''} ${it.courseContent || ''} ${it.studentsText || ''} ${it.unitKey || ''} ${it.ownerName || ''}`).includes(normQ);
+    });
+
+    const usersList = isAdmin && hostCallbacks.getUsersBasic ? hostCallbacks.getUsersBasic() : [];
+
+    return `
+      <div class="history-search-row">
+        <h3 class="card-title" style="font-size:15.5px;">🏅 Lịch sử xuất Chứng chỉ (${filtered.length})</h3>
+        <input class="input-ctl" id="certHistorySearchInp" style="max-width:250px;" placeholder="🔍 Tìm khoá học, học viên..." value="${U().escapeHtml(certState.historySearch || '')}" />
+      </div>
+      <div class="history-filter-bar" style="justify-content:space-between;align-items:center;">
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          ${[
+            { k: 'all', lbl: 'Tất cả' },
+            { k: 'CDMS', lbl: 'CDMS' },
+            { k: 'AMSCT', lbl: 'AMSCT' },
+            { k: 'OTHER', lbl: 'Khác' }
+          ].map((f) => `<button type="button" class="history-filter-pill ${certState.historyUnitFilter === f.k ? 'active' : ''}" data-cert-ufilt="${f.k}">${f.lbl}</button>`).join('')}
+        </div>
+        ${isAdmin ? `
+          <select class="select-ctl" id="certHistoryOwnerSel" style="width:auto;min-width:165px;padding:4px 8px;font-size:12px;" title="Quản trị viên lọc lịch sử theo từng tài khoản thành viên">
+            <option value="all" ${certState.historyOwnerFilter === 'all' ? 'selected' : ''}>👥 Tất cả tài khoản</option>
+            <option value="mine" ${certState.historyOwnerFilter === 'mine' ? 'selected' : ''}>👤 Chỉ của tôi</option>
+            ${usersList.filter((u) => !curUser || u.id !== curUser.id).map((u) => `
+              <option value="${U().escapeHtml(u.id)}" ${certState.historyOwnerFilter === u.id ? 'selected' : ''}>👤 ${U().escapeHtml(u.displayName)} (${u.role === 'admin' ? 'Admin' : 'TV'})</option>
+            `).join('')}
+          </select>
+        ` : ''}
+      </div>
+      ${filtered.length === 0 ? `<div class="field-hint" style="padding:10px 0;">Chưa có bản chứng chỉ nào được lưu. Khi cần lưu lại để dùng hoặc tra cứu sau, hãy bấm nút <strong>"💾 Lưu lịch sử"</strong>.</div>` : ''}
+      ${filtered.map((item) => {
+        const unitKey = item.unitKey || 'CDMS';
+        const hasFrame = !!(item.frame && item.frame.enabled);
+        const studentsPreview = String(item.studentsText || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean).slice(0, 3).join(', ');
+        return `
+          <div class="history-item-card">
+            <div class="history-item-meta">
+              <div class="history-item-title">
+                ${U().escapeHtml(item.title || item.certHeading || 'Chứng chỉ')}
+                <span class="fmt-badge fmt-docx">${U().escapeHtml(unitKey)}</span>
+                <span class="fmt-badge fmt-xlsx">${item.studentCount || 1} HV • ${item.pageCount || 1} tr</span>
+                ${hasFrame ? '<span class="fmt-badge" style="background:rgba(184,134,11,0.16);color:#92400e;">Khung viền</span>' : ''}
+              </div>
+              ${studentsPreview ? `<div class="history-item-sub">🎓 ${U().escapeHtml(studentsPreview)}${(item.studentCount || 0) > 3 ? ` (+${item.studentCount - 3} người)` : ''}</div>` : ''}
+              <div class="history-item-sub" style="margin-top:2px;">
+                ${isAdmin ? `👤 <strong>${U().escapeHtml(item.ownerName || item.ownerId || '')}</strong> • ` : ''}📅 ${U().escapeHtml(`${item.place || ''}, ${item.day || '..'}/${item.month || '..'}/${item.year || '....'}`)} • 🕒 ${U().formatDateTimeVN(item.updatedAt || item.createdAt)}
+              </div>
+            </div>
+            <div class="history-item-actions">
+              <button type="button" class="btn btn-xs btn-glass" data-certh-load="${U().escapeHtml(item.id)}" title="Nạp lại toàn bộ nội dung, danh sách học viên, font & khung để xem hoặc sửa">👁 Nạp lại</button>
+              <button type="button" class="btn btn-xs btn-danger" data-certh-pdf="${U().escapeHtml(item.id)}" title="Nạp và xuất ngay file PDF bản chứng chỉ này">📕 PDF</button>
+              <button type="button" class="btn btn-xs btn-glass" data-certh-del="${U().escapeHtml(item.id)}" title="Xoá khỏi lịch sử">🗑</button>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+  }
+
+  function bindCertHistoryEvents(panel, containerEl, rerenderAll) {
+    if (containerEl) _lastHistoryContainerEl = containerEl;
+    if (rerenderAll) _lastRerenderAll = rerenderAll;
+    if (!panel) return;
+
+    const searchInp = panel.querySelector('#certHistorySearchInp');
+    if (searchInp) {
+      searchInp.oninput = (e) => {
+        certState.historySearch = e.target.value;
+        const pos = e.target.selectionStart;
+        refreshCertHistoryPanel(_lastHistoryContainerEl);
+        const re = document.getElementById('certHistorySearchInp');
+        if (re) { re.focus(); re.setSelectionRange(pos, pos); }
+      };
+    }
+
+    panel.querySelectorAll('[data-cert-ufilt]').forEach((b) => {
+      b.onclick = () => {
+        certState.historyUnitFilter = b.dataset.certUfilt;
+        refreshCertHistoryPanel(_lastHistoryContainerEl);
+      };
+    });
+
+    const ownerSel = panel.querySelector('#certHistoryOwnerSel');
+    if (ownerSel) {
+      ownerSel.onchange = () => {
+        certState.historyOwnerFilter = ownerSel.value;
+        refreshCertHistoryPanel(_lastHistoryContainerEl);
+      };
+    }
+
+    const getById = (id) => (hostCallbacks.getCertHistory ? hostCallbacks.getCertHistory() : []).find((x) => x.id === id);
+
+    panel.querySelectorAll('[data-certh-load]').forEach((btn) => {
+      btn.onclick = () => {
+        const item = getById(btn.dataset.certhLoad);
+        if (!item) return;
+        applyCertHistorySnapshot(item);
+        if (typeof _lastRerenderAll === 'function') _lastRerenderAll();
+        hostCallbacks.showToast(`Đã nạp lại bản chứng chỉ "${item.title || ''}" (${item.studentCount || 1} HV)!`, 'info', 2200);
+      };
+    });
+
+    panel.querySelectorAll('[data-certh-pdf]').forEach((btn) => {
+      btn.onclick = async () => {
+        const item = getById(btn.dataset.certhPdf);
+        if (!item) return;
+        applyCertHistorySnapshot(item);
+        if (typeof _lastRerenderAll === 'function') _lastRerenderAll();
+        try {
+          const res = await exportCertificatesPdf();
+          hostCallbacks.showToast(`Xuất thành công "${res.fname}" (${res.count} chứng chỉ • ${res.pages} trang)!`, 'success', 3000);
+        } catch (err) {
+          hostCallbacks.showToast('Lỗi xuất PDF: ' + err.message, 'error', 4000);
+        }
+      };
+    });
+
+    panel.querySelectorAll('[data-certh-del]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.dataset.certhDel;
+        const item = getById(id);
+        const label = (item && item.title) || 'Bản chứng chỉ đã lưu';
+        hostCallbacks.showConfirmDelete(`Bạn có chắc chắn muốn xoá lịch sử chứng chỉ "${String(label).slice(0, 60)}"?`, async () => {
+          await hostCallbacks.deleteCertHistoryItem(id);
+          refreshCertHistoryPanel(_lastHistoryContainerEl);
+          hostCallbacks.showToast('Đã xoá khỏi lịch sử chứng chỉ', 'success');
+        }, String(label).slice(0, 40));
+      };
+    });
+  }
+
+  function refreshCertHistoryPanel(containerEl) {
+    const panel = document.getElementById('certHistoryPanelSection');
+    if (!panel) return;
+    const lp = document.getElementById('splitLeftPane');
+    const savedTop = lp ? lp.scrollTop : 0;
+    panel.innerHTML = renderCertHistorySectionHtml();
+    bindCertHistoryEvents(panel, containerEl || _lastHistoryContainerEl, _lastRerenderAll);
+    if (lp && savedTop > 0) lp.scrollTop = savedTop;
   }
 
   function init(callbacks = {}) {
@@ -2601,6 +3948,8 @@ window.CertificateBuilder = (() => {
     refreshAssetsInPlace,
     renderLeftControls,
     renderRightPreview,
+    renderCertHistorySectionHtml,
+    refreshCertHistoryPanel,
     bindEvents,
     openZoomedCertPreview,
     processStampOrSignaturePng,
